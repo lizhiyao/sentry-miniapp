@@ -1,15 +1,14 @@
 # Third-party notices
 
-The SDK bundles code from the following MIT-licensed packages. These notices
-are also embedded in the standalone JavaScript bundles. Build tools that do
-not contribute runtime code are not listed.
+These MIT notices are included in the npm package and standalone SDK bundles.
 
-## @sentry/core
+## @sentry/core / @sentry/conventions
 
 ```text
 MIT License
 
 Copyright (c) 2019 Functional Software, Inc. dba Sentry
+Copyright (c) 2023-2025 Functional Software, Inc. dba Sentry
 
 Permission is hereby granted, free of charge, to any person obtaining a copy of
 this software and associated documentation files (the "Software"), to deal in

@@ -562,11 +562,23 @@ try {
   }
 
   const notices = await readFile(join(packageRoot, 'THIRD_PARTY_NOTICES.md'), 'utf8');
-  for (const dependency of ['@sentry/core', 'core-js', 'core-js-pure', '@babel/helpers']) {
+  for (const dependency of [
+    '@sentry/core',
+    '@sentry/conventions',
+    'core-js',
+    'core-js-pure',
+    '@babel/helpers',
+  ]) {
     const license = (
       await readFile(join(repoRoot, 'node_modules', dependency, 'LICENSE'), 'utf8')
     ).trim();
-    assert.ok(notices.includes(license), `Missing bundled license: ${dependency}`);
+    // 相同许可条款可并列多个包的版权行，逐包核对其完整上游原文。
+    const licenseLines = new Set(license.split('\n'));
+    const bundledText = notices
+      .split('\n')
+      .filter((line) => !line.startsWith('Copyright ') || licenseLines.has(line))
+      .join('\n');
+    assert.ok(bundledText.includes(license), `Missing bundled license: ${dependency}`);
   }
   for (const bundle of ['sentry-miniapp.cjs.js', 'sentry-miniapp.mjs', 'sentry-miniapp.umd.js']) {
     assert.ok(

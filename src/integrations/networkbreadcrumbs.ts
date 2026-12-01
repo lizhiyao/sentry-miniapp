@@ -26,6 +26,7 @@ import { sdk } from '../crossPlatform';
 import {
   addFunctionInstrumentationHandler,
   ensureFunctionInstrumentation,
+  registerSubscriptionCleanup,
 } from '../instrumentation';
 import { isMarkedSentryRequest, isMarkedSentryRequestOptions } from '../transports/requestMarker';
 
@@ -114,12 +115,7 @@ export class NetworkBreadcrumbs implements Integration {
         /* 一项宿主能力不可读不阻断其它网络入口或 SDK 初始化。 */
       }
     }
-    const cleanup = this._trackCleanup(cleanups);
-    const detach = lifetime?.registerStop(cleanup);
-    client.registerCleanup(() => {
-      detach?.();
-      cleanup();
-    });
+    registerSubscriptionCleanup(client, cleanups);
   }
 
   private _ensureInstrumentation(
@@ -136,22 +132,6 @@ export class NetworkBreadcrumbs implements Integration {
     } catch (_error) {
       /* 不可读能力或诊断故障不阻断其它网络入口。 */
     }
-  }
-
-  private _trackCleanup(cleanups: Array<() => void>): () => void {
-    let active = true;
-    const cleanup = (): void => {
-      if (!active) return;
-      active = false;
-      for (const callback of cleanups.splice(0).reverse()) {
-        try {
-          callback();
-        } catch (_error) {
-          /* 继续解除其余订阅。 */
-        }
-      }
-    };
-    return cleanup;
   }
 
   private _invokeRequestWrapper(original: Function, thisArg: unknown, args: unknown[]): unknown {

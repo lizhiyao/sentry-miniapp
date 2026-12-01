@@ -5,6 +5,7 @@ import type { Client, Integration, SeverityLevel } from '@sentry/core';
 import {
   addFunctionInstrumentationHandler,
   ensureFunctionInstrumentation,
+  registerSubscriptionCleanup,
 } from '../instrumentation';
 
 const CONSOLE_LEVELS = ['debug', 'info', 'warn', 'error', 'log'] as const;
@@ -65,12 +66,7 @@ export class ConsoleBreadcrumbs implements Integration {
         ),
       );
     }
-    const cleanup = this._trackCleanup(cleanups);
-    const detach = lifetime?.registerStop(cleanup);
-    client.registerCleanup(() => {
-      detach?.();
-      cleanup();
-    });
+    registerSubscriptionCleanup(client, cleanups);
   }
 
   private _handleConsole(
@@ -110,22 +106,6 @@ export class ConsoleBreadcrumbs implements Integration {
     }
 
     return Function.prototype.apply.call(original, thisArg ?? console, args);
-  }
-
-  private _trackCleanup(cleanups: Array<() => void>): () => void {
-    let active = true;
-    const cleanup = (): void => {
-      if (!active) return;
-      active = false;
-      for (const callback of cleanups.splice(0).reverse()) {
-        try {
-          callback();
-        } catch (_error) {
-          /* 继续解除其余订阅。 */
-        }
-      }
-    };
-    return cleanup;
   }
 }
 

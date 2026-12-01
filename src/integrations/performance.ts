@@ -301,17 +301,17 @@ export class PerformanceIntegration implements Integration {
   private readonly _clients = new WeakSet<Client>();
   private readonly _cleanups = new Set<() => void>();
 
-  private readonly _options: PerformanceIntegrationOptions;
+  private readonly _settings: PerformanceIntegrationOptions;
 
   public constructor(options: PerformanceIntegrationOptions = {}) {
-    this._options = { ...options };
+    this._settings = { ...options };
   }
 
   public setup(client: Client): void {
     if (this._clients.has(client)) return;
     const lifetime = getClientLifetime(client);
     if (lifetime && !lifetime.canCollectAutomatic()) return;
-    const controller = new PerformanceController(this._options);
+    const controller = new PerformanceController(this._settings);
     this._clients.add(client);
     let active = true;
     const cleanup = (): void => {

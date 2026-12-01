@@ -19,6 +19,27 @@ interface FunctionInstrumentationState {
 
 const states = new WeakMap<object, Map<string, FunctionInstrumentationState>>();
 
+/** 结束采集或关闭 client 时，按注册的逆序解除这一组宿主订阅。 */
+export function registerSubscriptionCleanup(client: Client, cleanups: Array<() => void>): void {
+  let active = true;
+  const cleanup = (): void => {
+    if (!active) return;
+    active = false;
+    for (const release of cleanups.splice(0).reverse()) {
+      try {
+        release();
+      } catch (_error) {
+        /* 一个宿主解除监听失败时，继续清理其余订阅。 */
+      }
+    }
+  };
+  const detach = getClientLifetime(client)?.registerStop(cleanup);
+  client.registerCleanup(() => {
+    detach?.();
+    cleanup();
+  });
+}
+
 interface PropertyReadResult {
   readable: boolean;
   value?: unknown;
