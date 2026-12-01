@@ -97,7 +97,7 @@ export class GlobalHandlers implements Integration {
   public name = 'GlobalHandlers';
 
   /** JSDoc */
-  private readonly _options: GlobalHandlersIntegrations;
+  private readonly _settings: GlobalHandlersIntegrations;
 
   private readonly _releases: Array<() => void> = [];
   private _client: Client | undefined;
@@ -108,7 +108,7 @@ export class GlobalHandlers implements Integration {
 
   /** JSDoc */
   public constructor(options?: Partial<GlobalHandlersIntegrations>) {
-    this._options = {
+    this._settings = {
       onerror: true,
       onunhandledrejection: true,
       onpagenotfound: true,
@@ -122,7 +122,7 @@ export class GlobalHandlers implements Integration {
     if (this._controllers.has(client)) return;
     const lifetime = getClientLifetime(client);
     if (lifetime && !lifetime.canCollectAutomatic()) return;
-    const controller = new GlobalHandlers(this._options);
+    const controller = new GlobalHandlers(this._settings);
     controller._client = client;
     this._controllers.set(client, controller);
     let active = true;
@@ -183,7 +183,7 @@ export class GlobalHandlers implements Integration {
       const controller = this._controllers.get(client);
       return controller ? controller.processEvent(event) : event;
     }
-    if (!this._options.onerror || event.type) {
+    if (!this._settings.onerror || event.type) {
       return event;
     }
 
@@ -248,10 +248,10 @@ export class GlobalHandlers implements Integration {
     }
 
     const installers: Array<[boolean, () => void]> = [
-      [this._options.onerror, () => this._installGlobalOnErrorHandler()],
-      [this._options.onunhandledrejection, () => this._installGlobalOnUnhandledRejectionHandler()],
-      [this._options.onpagenotfound, () => this._installGlobalOnPageNotFoundHandler()],
-      [this._options.onmemorywarning, () => this._installGlobalOnMemoryWarningHandler()],
+      [this._settings.onerror, () => this._installGlobalOnErrorHandler()],
+      [this._settings.onunhandledrejection, () => this._installGlobalOnUnhandledRejectionHandler()],
+      [this._settings.onpagenotfound, () => this._installGlobalOnPageNotFoundHandler()],
+      [this._settings.onmemorywarning, () => this._installGlobalOnMemoryWarningHandler()],
     ];
     for (const [enabled, install] of installers) {
       if (!this._isActiveClient()) break;

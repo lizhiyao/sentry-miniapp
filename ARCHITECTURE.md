@@ -100,6 +100,8 @@ flowchart TD
 
 集成的公共形式是 factory，返回类型只承诺 Core `Integration`，内部清理方法不作为公共 API。集成名称直接保存在实例上，不通过 class 静态赋值初始化，避免模块求值副作用让消费端保留未使用的可选集成。每次默认装配产生独立实例；Core 的 `setupOnce()` 只负责进程级安装，`setup(client)` 与 `client.registerCleanup()` 管理实例订阅。当前 Page、Console、Network 的 `setupOnce` 有实际包装消费者，不能按方法名称判断为空代码。
 
+Core 的 `defineIntegration` 会将工厂入参写入返回实例的 `_options`，供可选的配置报告读取。小程序集成单独保存运行配置，使上层工厂组合后仍能使用默认处理器和自定义脱敏规则，见[页面面包屑回归](test/page-data-collection.realcore.test.ts)。
+
 默认装配显式包含 `spanStreamingIntegration()`：自定义 `Client` 不会自动获得其它官方宿主 SDK 的集成组合。移除它后，业务 span 和请求 span 都不会经默认 stream 管道发送。性能 Observer 和 FPS 属于可选宿主能力，不能成为基础 HTTP tracing 的前提。
 
 初始化边界由 [init-scope.realcore.test.ts](test/init-scope.realcore.test.ts)、[reinit.realcore.test.ts](test/reinit.realcore.test.ts)和[public-api.test.ts](test/public-api.test.ts)约束。

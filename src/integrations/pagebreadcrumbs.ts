@@ -9,6 +9,7 @@ import { sdk } from '../crossPlatform';
 import {
   addFunctionInstrumentationHandler,
   ensureFunctionInstrumentation,
+  registerSubscriptionCleanup,
 } from '../instrumentation';
 
 const PAGE_LIFECYCLE_METHODS = ['onLoad', 'onShow', 'onHide', 'onUnload', 'onReady'] as const;
@@ -213,10 +214,10 @@ function invokePage(original: Function, thisArg: unknown, args: unknown[]): unkn
 export class PageBreadcrumbs implements Integration {
   public name = 'PageBreadcrumbs';
 
-  private readonly _options: Required<PageBreadcrumbsOptions>;
+  private readonly _settings: Required<PageBreadcrumbsOptions>;
 
   constructor(options: PageBreadcrumbsOptions = {}) {
-    this._options = {
+    this._settings = {
       enableLifecycle: true,
       enableUserInteraction: true,
       sensitiveKeys: [],
@@ -239,12 +240,7 @@ export class PageBreadcrumbs implements Integration {
         if (pageSubscribers.get(client) === subscriber) pageSubscribers.delete(client);
       },
     ];
-    const cleanup = this._trackCleanup(cleanups);
-    const detach = lifetime?.registerStop(cleanup);
-    client.registerCleanup(() => {
-      detach?.();
-      cleanup();
-    });
+    registerSubscriptionCleanup(client, cleanups);
     const canContinue = (): boolean =>
       pageSubscribers.get(client) === subscriber && (!lifetime || lifetime.canCollectAutomatic());
     const adopt = (stop: () => void): void => {
@@ -261,7 +257,7 @@ export class PageBreadcrumbs implements Integration {
   }
 
   private _createSubscriber(): PageSubscriber {
-    return { firstPageReady: false, launchTime: 0, options: this._options };
+    return { firstPageReady: false, launchTime: 0, options: this._settings };
   }
 
   private _subscribeApp(subscriber: PageSubscriber): () => void {
@@ -351,22 +347,6 @@ export class PageBreadcrumbs implements Integration {
         data: { action: method },
       }),
     );
-  }
-
-  private _trackCleanup(cleanups: Array<() => void>): () => void {
-    let active = true;
-    const cleanup = (): void => {
-      if (!active) return;
-      active = false;
-      for (const callback of cleanups.splice(0).reverse()) {
-        try {
-          callback();
-        } catch (_error) {
-          /* 继续解除其余订阅。 */
-        }
-      }
-    };
-    return cleanup;
   }
 }
 

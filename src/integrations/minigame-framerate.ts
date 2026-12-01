@@ -105,7 +105,7 @@ function percentile95(samples: number[], fallback: number): number {
 export class MinigameFrameRateIntegration implements Integration {
   public name = 'MinigameFrameRate';
 
-  private _options: Required<Omit<MinigameFrameRateOptions, 'jankLevels'>>;
+  private readonly _settings: Required<Omit<MinigameFrameRateOptions, 'jankLevels'>>;
   // 分级卡顿模型（构造时规范化）：_tiers 升序，空表示未启用分级。
   private _tiered: boolean;
   private _tiers: JankTier[];
@@ -140,7 +140,7 @@ export class MinigameFrameRateIntegration implements Integration {
   private readonly _cleanups = new Set<() => void>();
 
   constructor(options: MinigameFrameRateOptions = {}) {
-    this._options = {
+    this._settings = {
       fpsWarningThreshold: resolvePositiveFiniteNumber(options.fpsWarningThreshold, 30),
       longFrameThresholdMs: resolvePositiveFiniteNumber(options.longFrameThresholdMs, 50),
       reportInterval: resolvePositiveFiniteNumber(options.reportInterval, 10000),
@@ -157,14 +157,14 @@ export class MinigameFrameRateIntegration implements Integration {
     this._tiered = lowestTier !== undefined;
     this._jankEntryThreshold = lowestTier
       ? lowestTier.threshold
-      : this._options.longFrameThresholdMs;
+      : this._settings.longFrameThresholdMs;
   }
 
   public setup(client: Client): void {
     if (this._clients.has(client)) return;
     const lifetime = getClientLifetime(client);
     if (lifetime && !lifetime.canCollectAutomatic()) return;
-    const controller = new MinigameFrameRateIntegration(this._options);
+    const controller = new MinigameFrameRateIntegration(this._settings);
     controller._tiers = this._tiers;
     controller._tiered = this._tiered;
     controller._jankEntryThreshold = this._jankEntryThreshold;
@@ -338,7 +338,7 @@ export class MinigameFrameRateIntegration implements Integration {
       const jankLevel = this._tiered ? classifyJank(this._tiers, frameDelta) : null;
       if (jankLevel) this._jankByTier[jankLevel] += 1;
       // 面包屑按窗口限频，避免持续掉帧刷屏；超出阈值仅计数（jankCount 仍如实统计）。
-      if (this._jankBreadcrumbs < this._options.maxJankBreadcrumbsPerWindow) {
+      if (this._jankBreadcrumbs < this._settings.maxJankBreadcrumbsPerWindow) {
         this._jankBreadcrumbs += 1;
         addBreadcrumb({
           category: 'minigame.jank',
@@ -351,7 +351,7 @@ export class MinigameFrameRateIntegration implements Integration {
       }
     }
 
-    if (this._owner?.isActive() && this._windowElapsed >= this._options.reportInterval) {
+    if (this._owner?.isActive() && this._windowElapsed >= this._settings.reportInterval) {
       this._report();
     }
   }
@@ -376,7 +376,7 @@ export class MinigameFrameRateIntegration implements Integration {
     addBreadcrumb({
       category: 'minigame.framerate',
       message: `FPS: ${stats.fps}（最低 ${stats.minFps}，卡顿 ${stats.jankCount} 次）`,
-      level: stats.fps < this._options.fpsWarningThreshold ? 'warning' : 'info',
+      level: stats.fps < this._settings.fpsWarningThreshold ? 'warning' : 'info',
       data: stats,
     });
   }

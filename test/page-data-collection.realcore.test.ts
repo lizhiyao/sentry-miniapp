@@ -1,6 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import {
   captureException,
+  defineIntegration,
   flush,
   getClient,
   getCurrentScope,
@@ -10,7 +11,7 @@ import {
   type Envelope,
   type Event,
 } from '@sentry/core';
-import { init } from '../src/index';
+import { init, pageBreadcrumbsIntegration } from '../src/index';
 import { resetPlatformCache } from '../src/crossPlatform';
 import {
   assertDefined,
@@ -294,11 +295,14 @@ describe('页面入参采集与 dataCollection（真 @sentry/core 集成）', ()
     });
   });
 
-  it('sensitiveKeys 追加的片段对页面入参生效', async () => {
-    const data = await loadPage(
-      { memberNo: 'm-1', token: 't-1', id: '9' },
-      { sensitiveKeys: ['memberNo'] },
-    );
+  const membershipPageIntegration = defineIntegration(() =>
+    pageBreadcrumbsIntegration({ sensitiveKeys: ['memberNo'] }),
+  );
+  it.each([
+    ['init', { sensitiveKeys: ['memberNo'] }],
+    ['Core 集成工厂', { integrations: [membershipPageIntegration()] }],
+  ] as const)('%s 配置的敏感键在最终页面面包屑中生效', async (_source, options) => {
+    const data = await loadPage({ memberNo: 'm-1', token: 't-1', id: '9' }, options);
 
     expect(data.query).toEqual({ memberNo: '[Filtered]', token: '[Filtered]', id: '9' });
   });
