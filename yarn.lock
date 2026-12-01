@@ -467,13 +467,13 @@ __metadata:
   linkType: hard
 
 "@babel/plugin-transform-regenerator@npm:^7.29.8":
-  version: 7.29.8
-  resolution: "@babel/plugin-transform-regenerator@npm:7.29.8"
+  version: 7.29.16
+  resolution: "@babel/plugin-transform-regenerator@npm:7.29.16"
   dependencies:
     "@babel/helper-plugin-utils": "npm:^7.29.7"
   peerDependencies:
     "@babel/core": ^7.0.0-0
-  checksum: 10c0/768da9bc3c8cbb0c591bc7db050215b8cea44df9df525d5cd6034aa179b091c2321a745b68139b3fc70b4493f2df1fc99a57acd4029c6d355d32a8ed8bd69f82
+  checksum: 10c0/351b4006e5f5bdc663a7ca7a72f842bfe725848cdbb7421f3766ebb7bb6d4e4546b6bea994f24c5dc747bb94eebffd5087c7c842038b3c883d792a7b1607301b
   languageName: node
   linkType: hard
 
