@@ -1659,34 +1659,27 @@ __metadata:
   languageName: node
   linkType: hard
 
-"@rrweb/replay@npm:2.2.2":
-  version: 2.2.2
-  resolution: "@rrweb/replay@npm:2.2.2"
+"@rrweb/replay@npm:2.3.1":
+  version: 2.3.1
+  resolution: "@rrweb/replay@npm:2.3.1"
   dependencies:
-    "@rrweb/types": "npm:^2.2.2"
-    rrweb: "npm:^2.2.2"
-  checksum: 10c0/e2650b6a18a6a15219630283dfa693281331a9eff576c95ce84dfbfd9baee950d2a5ff88a8768e977605677cdc0811b6570eda4bf5f2c3bf788ed920c1456a37
+    "@rrweb/types": "npm:^2.3.1"
+    rrweb: "npm:^2.3.1"
+  checksum: 10c0/bf4cdd8626f761bfaa57a9238df5d2937cd2bd9fc9b0ceafcfdd99caf1c34ed78e5b850befc99896cfc15e0fc1be15fe7c60de346e7d61d1267505a6af2d088b
   languageName: node
   linkType: hard
 
-"@rrweb/types@npm:2.3.1":
+"@rrweb/types@npm:2.3.1, @rrweb/types@npm:^2.3.1":
   version: 2.3.1
   resolution: "@rrweb/types@npm:2.3.1"
   checksum: 10c0/655df2b6249689005478c921052c0b9ac6e8a274f9c3153187ff73bc313313d30761429231919efe5bd559bf088d7d07209f412a5f855aa7e6a990aae9d9fa53
   languageName: node
   linkType: hard
 
-"@rrweb/types@npm:^2.2.2":
-  version: 2.2.2
-  resolution: "@rrweb/types@npm:2.2.2"
-  checksum: 10c0/f08827ed4949e0cd6e6c53f1f863c26f2b63d16885c709462ce2240b4fc2500b3afc85104c4dd68da1e05f38635b9f015c715ece3222dbd481a7655882832bcb
-  languageName: node
-  linkType: hard
-
-"@rrweb/utils@npm:^2.2.2":
-  version: 2.2.2
-  resolution: "@rrweb/utils@npm:2.2.2"
-  checksum: 10c0/4aaf9f104d0452134ee7d56eb1de2ca0f8f2b2003197d514d6ed55956645b11bfdbb1b1163ee811e9d75e0aaf883a044d3cda09393b096990b306e5b20a76f2b
+"@rrweb/utils@npm:^2.3.1":
+  version: 2.3.1
+  resolution: "@rrweb/utils@npm:2.3.1"
+  checksum: 10c0/ecd03a3139a05c4cb2942926a7adea78811d7d9d84c4d119827bade20903313c27238ae8850411f846e70ac2fe3a9df8324693e31f7007f6d201773e9aad8709
   languageName: node
   linkType: hard
 
@@ -6128,37 +6121,37 @@ __metadata:
   languageName: node
   linkType: hard
 
-"rrdom@npm:^2.2.2":
-  version: 2.2.2
-  resolution: "rrdom@npm:2.2.2"
+"rrdom@npm:^2.3.1":
+  version: 2.3.1
+  resolution: "rrdom@npm:2.3.1"
   dependencies:
-    rrweb-snapshot: "npm:^2.2.2"
-  checksum: 10c0/d8706ba8d55009157dc2af533cff52625492368270ff18cc742ea183f1905367dfe3c2408e3ce9798585901069fe190b47d4dee6b3f7eb0926dc37b1cef5fee8
+    rrweb-snapshot: "npm:^2.3.1"
+  checksum: 10c0/682e62cc85b05f2cdff9ed26d4c3ac81d61532eb9d36369052f0a0550e26c891bd54eecf8ebf546f8a2e421192f5b0c29b8bf2cc051929bb774101799bac309a
   languageName: node
   linkType: hard
 
-"rrweb-snapshot@npm:^2.2.2":
-  version: 2.2.2
-  resolution: "rrweb-snapshot@npm:2.2.2"
+"rrweb-snapshot@npm:^2.3.1":
+  version: 2.3.1
+  resolution: "rrweb-snapshot@npm:2.3.1"
   dependencies:
     postcss: "npm:^8.5.32"
-  checksum: 10c0/90afc9e55b7681b4c35baa1f5f1c15700054eb2a13c867086e2cf3c8ca3bf8e215350feb4195981dd19633e5d98d5b1c2a1a259a9ad993284eb233fcf1b557f6
+  checksum: 10c0/732b959a85612bff9a72d3b8f343f4c44793677985e8e7cbc8eb9ecaefb4fa915b621854dc1efb3b04ebbcdaa1088f34494b87c5cde6a0a505b9a38c3adc3619
   languageName: node
   linkType: hard
 
-"rrweb@npm:^2.2.2":
-  version: 2.2.2
-  resolution: "rrweb@npm:2.2.2"
+"rrweb@npm:^2.3.1":
+  version: 2.3.1
+  resolution: "rrweb@npm:2.3.1"
   dependencies:
-    "@rrweb/types": "npm:^2.2.2"
-    "@rrweb/utils": "npm:^2.2.2"
+    "@rrweb/types": "npm:^2.3.1"
+    "@rrweb/utils": "npm:^2.3.1"
     "@types/css-font-loading-module": "npm:0.0.7"
     "@xstate/fsm": "npm:^1.4.0"
     base64-arraybuffer: "npm:^1.0.1"
     mitt: "npm:^3.0.0"
-    rrdom: "npm:^2.2.2"
-    rrweb-snapshot: "npm:^2.2.2"
-  checksum: 10c0/7a1822c1e7369f9769f92171b30653a49a377fae4898bb1df55d5309e88f0f4715d65c5c52494f0f9b1d09ee7088935db4b23f68756b917cde28764953c41c4c
+    rrdom: "npm:^2.3.1"
+    rrweb-snapshot: "npm:^2.3.1"
+  checksum: 10c0/615a2f9ab81af4ffff2c457ff86afa663c6b438a6ea62e31fa52ed764e3cb433bf477e31cbf174a84bd9a4b715787c32417f41c363896703e1f359c51292bfc9
   languageName: node
   linkType: hard
 
@@ -6242,7 +6235,7 @@ __metadata:
     "@eslint/js": "npm:^10.0.1"
     "@jridgewell/trace-mapping": "npm:0.3.31"
     "@publint/pack": "npm:^0.1.7"
-    "@rrweb/replay": "npm:2.2.2"
+    "@rrweb/replay": "npm:2.3.1"
     "@rrweb/types": "npm:2.3.1"
     "@sentry/core": "npm:11.20.0"
     "@types/jsdom": "npm:^27"
