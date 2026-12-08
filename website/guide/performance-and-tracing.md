@@ -126,6 +126,8 @@ Sentry.init({
 
 用 `ignoreSpans` 过滤 HTTP 子 span 时，请求仍可沿用活跃父 span 的追踪头，保持服务端链路关联；它不会因此停止追踪头传播。需要停止传播时使用 `enableTracePropagation: false` 或收窄 `tracePropagationTargets`。
 
+如果已采样的业务流程中有一个中间 span 被过滤，在它下面创建且通过过滤的请求 span 会归到最近保留的父 span。瀑布图中仍能看到这些请求属于哪个业务流程。
+
 需要把一组请求和业务操作组织成同一条完整流程时，仍应使用 `Sentry.startSpan()` 包住该流程。
 
 ## 请求名称基数

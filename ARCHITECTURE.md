@@ -92,6 +92,8 @@ flowchart TD
 3. 若旧绑定是 `MiniappClient`，开始其有界退休；再通过 Core 的公开 `initAndBind` 应用 `initialScope`、构造和绑定新 client。局部构造器在 `super` 前后检查同一根 scope：`initialScope` 改变上下文时不构造，transport 构造改变上下文时立即 dispose 尚未绑定的新 client。该守卫不复制 Core 的 scope 栈或装配算法。
 4. Core 执行集成安装；client 自有环境、lifetime、consent 和 transport 控制闭包已经就绪。自动 runtime 的活动身份只授予 `init()` 构造的 client。
 
+Core 会捕获 transport 工厂抛出的异常。小程序 client 在构造期间保留工厂异常，并在绑定 scope 和激活缓存重放之前重新抛出。缺少 DSN 时仍可构造本地 client。回归覆盖失败后的绑定、缓存归属及下一次初始化，见 [client-lifecycle](test/client-lifecycle.realcore.test.ts)。
+
 旧 runtime 退休后，新构造失败或构造阶段的 scope 拒绝不会复活旧 runtime。Core 绑定完成后，集成 `setup` 可以启动自身的异步 span；它完成后返回的根仍绑定新 client。根初始化可正常替换 client，但业务入口应尽早、通常在 `App()` 注册前初始化；晚初始化不能补回已发生的宿主注册和启动异常。
 
 平台探测只缓存成功的宿主对象和名称；未命中、全局 getter 暂时不可读、unknown 或降级 SDK 都不固定失败结果。无宿主时 `init()` 返回 undefined，后续显式调用或重新 `init()` 可在宿主就绪后重试，不启动轮询，也不自动创建 runtime。系统信息不缓存降级 SDK 的空对象；无宿主或小游戏入口不可读时返回的非小游戏结果也不缓存，成功判定为普通小程序的 false 仍缓存。成功的宿主与派生结果不因重复 init 或全局对象替换而全量重置，避免改变已有请求、存储与订阅的归属；这不扩展为进程内动态切换宿主。Core 不负责小程序全局对象发现，该行为由 crossPlatform 适配，回归见 [crossPlatform](test/crossPlatform.test.ts)、[platform-contracts](test/platform-contracts.realcore.test.ts)、[minigame-detect](test/minigame-detect.test.ts) 和 [kuaishou-minigame](test/kuaishou-minigame.realcore.test.ts)。

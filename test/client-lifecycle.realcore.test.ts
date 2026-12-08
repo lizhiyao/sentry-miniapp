@@ -810,35 +810,54 @@ describe('真实 core client 关闭与发送边界', () => {
     expect(getClientLifetime(next)?.canUseStore()).toBe(true);
   });
 
-  it('transport 构造失败不复活已退休 A，不抢占下一次 init 的 token', async () => {
-    const first = init({
-      dsn: 'https://test@example.com/0',
-      defaultIntegrations: false,
-      transport: createCapturingTransport(envelopes),
-    })!;
-    clients.push(first);
-    const original = new Error('transport failed');
-    expect(() =>
-      init({
-        dsn: 'https://test@example.com/1',
+  it.each(['factory', 'options'] as const)(
+    'transport %s 抛出原异常后解除绑定，下一次 init 可取得缓存权并发送',
+    async (source) => {
+      const first = init({
+        dsn: 'https://test@example.com/0',
         defaultIntegrations: false,
-        transport: () => {
-          throw original;
-        },
-      }),
-    ).toThrow(original);
-    expect(getClient()).toBeUndefined();
-    expect(getClientLifetime(first)?.canUseStore()).toBe(false);
-    const next = init({
-      dsn: 'https://test@example.com/2',
-      defaultIntegrations: false,
-      transport: createCapturingTransport(envelopes),
-    })!;
-    clients.push(next);
-    await vi.runAllTimersAsync();
-    expect(getClient()).toBe(next);
-    expect(getClientLifetime(next)?.canUseStore()).toBe(true);
-  });
+        transport: createCapturingTransport(envelopes),
+      })!;
+      clients.push(first);
+      const original = new Error('transport failed');
+      const fail = vi.fn((): never => {
+        throw original;
+      });
+      const factory = vi.fn(source === 'factory' ? fail : createCapturingTransport(envelopes));
+      const transportOptions =
+        source === 'options' ? Object.defineProperty({}, 'headers', { enumerable: true, get: fail }) : {};
+      let caught: unknown;
+      try {
+        init({
+          dsn: 'https://test@example.com/1',
+          defaultIntegrations: false,
+          transport: factory,
+          transportOptions,
+        });
+      } catch (error) {
+        caught = error;
+      }
+      expect(caught).toBe(original);
+      expect(fail).toHaveBeenCalledOnce();
+      expect(factory).toHaveBeenCalledTimes(source === 'factory' ? 1 : 0);
+      expect(getClient()).toBeUndefined();
+      expect(getClientLifetime(first)?.canUseStore()).toBe(false);
+      const next = init({
+        dsn: 'https://test@example.com/2',
+        defaultIntegrations: false,
+        transport: createCapturingTransport(envelopes),
+      })!;
+      clients.push(next);
+      next.captureMessage('after failed init');
+      const flushed = next.flush();
+      await vi.runAllTimersAsync();
+      expect(await flushed).toBe(true);
+      expect(getClient()).toBe(next);
+      expect(getClientLifetime(next)?.canUseStore()).toBe(true);
+      const messages = collectEnvelopePayloads<ErrorEvent>(envelopes, ['event']).map((event) => event.message);
+      expect(messages).toEqual(['after failed init']);
+    },
+  );
 
   it('公开 wrap 保留未决 Promise 身份，不持有 stack scope 或覆盖后续绑定', async () => {
     const first = init({

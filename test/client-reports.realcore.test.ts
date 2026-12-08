@@ -271,11 +271,20 @@ describe('client reports 的真实 core flush 与隐私契约', () => {
   });
 
   it('transport 构造期间的 drop 不丢失；不同 reason/category 独立累加，tunnel 保留 DSN', async () => {
+    const tunnel = 'https://tunnel.example.com/sentry';
+    const transportOptions = Object.defineProperty(
+      { url: 'https://unused.example.com', requestTimeout: 1234 },
+      'bufferSize',
+      { value: 0 },
+    );
     const client = start({
-      tunnel: 'https://tunnel.example.com/sentry',
+      tunnel,
+      transportOptions,
       transport: (
         options: Parameters<NonNullable<import('../src/types').MiniappOptions['transport']>>[0],
       ) => {
+        expect(options).toMatchObject({ url: tunnel, requestTimeout: 1234 });
+        expect(options).not.toHaveProperty('bufferSize');
         options.recordDroppedEvent('network_error', 'error', 2);
         return createCapturingTransport(envelopes)();
       },
@@ -283,11 +292,14 @@ describe('client reports 的真实 core flush 与隐私契约', () => {
     client.recordDroppedEvent('network_error', 'error', 3);
     client.recordDroppedEvent('network_error', 'span', 4);
     client.recordDroppedEvent('sample_rate', 'error', 5);
+    client.captureException(new Error('client buffer is full'));
     await drain(client);
+    expect(collectEnvelopePayloads(envelopes, ['event'])).toEqual([]);
     expect(reports()[0]!.discarded_events).toEqual([
       { reason: 'network_error', category: 'error', quantity: 5 },
       { reason: 'network_error', category: 'span', quantity: 4 },
       { reason: 'sample_rate', category: 'error', quantity: 5 },
+      { reason: 'queue_overflow', category: 'error', quantity: 1 },
     ]);
     const report = envelopes.find((envelope) => envelope[1][0]?.[0].type === 'client_report')!;
     expect(report[0].dsn).toBe('https://key@example.com/1');
