@@ -1683,19 +1683,19 @@ __metadata:
   languageName: node
   linkType: hard
 
-"@sentry/conventions@npm:^0.36.0":
-  version: 0.36.0
-  resolution: "@sentry/conventions@npm:0.36.0"
-  checksum: 10c0/a0f4568ff44848ce79bb6f8e972e3cc79c806c12d2b100614f1ca9bb28f6f4c237bf857ea2bf60d18e7a2343c850e0a773f7dc13c085b1921334d93e36348628
+"@sentry/conventions@npm:^0.37.0":
+  version: 0.37.0
+  resolution: "@sentry/conventions@npm:0.37.0"
+  checksum: 10c0/96433dd840e9c6ea949b73b45d10892be76e0df22b491be3f8d9098b68e329f667545fb22a0d6a155f1bf467b24932e3fd676f64e8d728c89b82fe3e8b282b60
   languageName: node
   linkType: hard
 
-"@sentry/core@npm:11.20.0":
-  version: 11.20.0
-  resolution: "@sentry/core@npm:11.20.0"
+"@sentry/core@npm:11.23.0":
+  version: 11.23.0
+  resolution: "@sentry/core@npm:11.23.0"
   dependencies:
-    "@sentry/conventions": "npm:^0.36.0"
-  checksum: 10c0/243a4bfe814580c9a4977462c92bf51001da56548cec63a41cdd7182e3d570d045b9e57420559e7df5e8b28db669986e3686c462041297cf181d05b03928622b
+    "@sentry/conventions": "npm:^0.37.0"
+  checksum: 10c0/6d845db5b77cc014ec554bea8a6012e5217b846bbfc1de639facedd4db5da857db343863178e63fb84d3720723efbd0ef65ac8e70dbeec742309b9417fb6dda6
   languageName: node
   linkType: hard
 
@@ -6237,7 +6237,7 @@ __metadata:
     "@publint/pack": "npm:^0.1.7"
     "@rrweb/replay": "npm:2.3.1"
     "@rrweb/types": "npm:2.3.1"
-    "@sentry/core": "npm:11.20.0"
+    "@sentry/core": "npm:11.23.0"
     "@types/jsdom": "npm:^27"
     "@types/node": "npm:^20.19.11"
     "@typescript-eslint/eslint-plugin": "npm:^8.70.0"

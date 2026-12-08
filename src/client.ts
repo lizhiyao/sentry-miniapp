@@ -247,13 +247,8 @@ export class MiniappClient extends Client<MiniappClientOptions> {
    */
   public constructor(options: MiniappLowLevelClientOptions) {
     const runtimeManaged = !!options && runtimeConstructionOptions.delete(options);
-    if (!options) {
-      throw new Error(
-        'Direct MiniappClient construction requires an explicit transport; use init for the managed runtime',
-      );
-    }
-    assertSupportedOptions(options);
-    const { transport: transportFactory, ...snapshot } = options;
+    if (options) assertSupportedOptions(options);
+    const { transport: transportFactory, ...snapshot } = options ?? {};
     if (!runtimeManaged && typeof transportFactory !== 'function') {
       throw new Error(
         'Direct MiniappClient construction requires an explicit transport; use init for the managed runtime',
@@ -310,10 +305,6 @@ export class MiniappClient extends Client<MiniappClientOptions> {
       flush: (timeout) =>
         lifetime.state === 'closed' ? Promise.resolve(false) : transport.flush(timeout),
     });
-    const managedOffline = (transport: Transport): Transport => {
-      transportRuntime = getTransportRuntime(transport);
-      return guardTransport(transport);
-    };
     const usesCustomTransport = typeof transportFactory === 'function';
     const defaultIntegrationsMode = resolveDefaultIntegrationsMode(options.defaultIntegrations);
     const hasConfiguredMiniappPlatform =
@@ -442,56 +433,69 @@ export class MiniappClient extends Client<MiniappClientOptions> {
 
         // 同意门与弱网重试共用一层 core offline；required=true 保留强制缓存含义。
         // 自定义 transport 也经过 consent 入口，不旁路 core 私有队列。
-        if (options.requireConsent === true) {
-          const store = runtimeStore({
-            // 授权前后共用 consent 配置和保留最旧的淘汰策略，不切换到 offlineCache 默认值。
-            offlineCacheLimit: consent.config.cacheLimit ?? 100,
-            ...(consent.config.cacheMaxAge !== undefined && {
-              offlineCacheMaxAge: consent.config.cacheMaxAge,
-            }),
-            ...(consent.config.cacheMaxBytes !== undefined && {
-              maxBytes: consent.config.cacheMaxBytes,
-            }),
-            evictionMode: 'preserve-oldest',
-            onDrop: consent.notifyDrop,
-          });
-          return managedOffline(
-            createConsentAwareOfflineTransport(
-              baseTransport,
-              miniappTransportOptions,
-              store,
-              () => consent.isGranted(),
-              () => lifetime.canUseStore(),
-            ),
-          );
+        const requiresConsent = options.requireConsent === true;
+        if (!requiresConsent && (usesCustomTransport || options.enableOfflineCache === false)) {
+          return baseTransport;
         }
-
-        if (!transportFactory && options.enableOfflineCache !== false) {
-          const store = runtimeStore({
-            ...(options.offlineCacheLimit !== undefined && {
-              offlineCacheLimit: options.offlineCacheLimit,
-            }),
-            ...(options.offlineCacheMaxAge !== undefined && {
-              offlineCacheMaxAge: options.offlineCacheMaxAge,
-            }),
-          });
-          return managedOffline(
-            createConsentAwareOfflineTransport(
-              baseTransport,
-              transportOptions,
-              store,
-              () => consent.isGranted(),
-              () => lifetime.canUseStore(),
-              true,
-            ),
-          );
-        }
-
-        return baseTransport;
+        const store = requiresConsent
+          ? runtimeStore({
+              // 授权前后共用 consent 配置和保留最旧的淘汰策略，不切换到 offlineCache 默认值。
+              offlineCacheLimit: consent.config.cacheLimit ?? 100,
+              ...(consent.config.cacheMaxAge !== undefined && {
+                offlineCacheMaxAge: consent.config.cacheMaxAge,
+              }),
+              ...(consent.config.cacheMaxBytes !== undefined && {
+                maxBytes: consent.config.cacheMaxBytes,
+              }),
+              evictionMode: 'preserve-oldest',
+              onDrop: consent.notifyDrop,
+            })
+          : runtimeStore({
+              ...(options.offlineCacheLimit !== undefined && {
+                offlineCacheLimit: options.offlineCacheLimit,
+              }),
+              ...(options.offlineCacheMaxAge !== undefined && {
+                offlineCacheMaxAge: options.offlineCacheMaxAge,
+              }),
+            });
+        const offline = createConsentAwareOfflineTransport(
+          baseTransport,
+          miniappTransportOptions,
+          store,
+          () => consent.isGranted(),
+          () => lifetime.canUseStore(),
+          !requiresConsent,
+        );
+        transportRuntime = getTransportRuntime(offline);
+        return guardTransport(offline);
       },
     };
 
+    // Core 先读取 bufferSize，再在有 DSN 时展开用户配置。把展开放进下方的工厂，
+    // 使配置 getter 和工厂抛出的原异常都能在绑定 runtime 前传回调用方。
+    const suppliedTransportOptions = clientOptions.transportOptions;
+    if (suppliedTransportOptions) {
+      clientOptions.transportOptions = Object.defineProperty({}, 'bufferSize', {
+        value: suppliedTransportOptions.bufferSize,
+      });
+    }
+    // Core 11.22 起捕获工厂异常。保留任意抛出值，包括 undefined。
+    const createTransport = clientOptions.transport;
+    let transportFailure: { cause: unknown } | undefined;
+    clientOptions.transport = ({ url, ...defaults }) => {
+      try {
+        return createTransport({ ...defaults, ...suppliedTransportOptions, url });
+      } catch (cause) {
+        transportFailure = { cause };
+        throw cause;
+      }
+    };
     super(clientOptions);
+    if (transportFailure) throw transportFailure.cause;
+    // 构造期的适配器只用一次，公开配置仍提供原来的工厂与选项。
+    const publicOptions = super.getOptions();
+    publicOptions.transport = createTransport;
+    if (suppliedTransportOptions) publicOptions.transportOptions = suppliedTransportOptions;
     // JS 未处理异常不是宿主进程崩溃证据。
     this._unhandledSessionStatus = 'unhandled';
     this._lifetime = lifetime;

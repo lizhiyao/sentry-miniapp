@@ -218,27 +218,36 @@ describe('span 运行环境维度（真 @sentry/core 集成）', () => {
     expect(spanAttribute(fromSpan, 'route')).toBe('business-route');
   });
 
-  it('有父 HTTP child 的 ignoreSpans 使用创建时页面与网络，而非结束后补值', async () => {
+  it('按创建时的页面与网络过滤 HTTP span，保留的请求挂到未被过滤的父 span', async () => {
     const pages = [{ route: 'pages/ignored' }];
     g.getCurrentPages = vi.fn(() => pages);
     const hostRequest = g.wx.request;
     initWith({
       ignoreSpans: [
         { op: 'http.client', attributes: { route: 'pages/ignored', 'network.type': 'wifi' } },
+        { name: 'internal-step' },
       ],
     });
     const root = startInactiveSpan({ name: 'business-root', parentSpan: null });
     withActiveSpan(root, () => g.wx.request({ url: 'https://api.example.com/ignored-child' }));
     pages[0] = { route: 'pages/accepted' };
-    withActiveSpan(root, () => g.wx.request({ url: 'https://api.example.com/accepted-child' }));
+    const ignored = startInactiveSpan({ name: 'internal-step', parentSpan: root });
+    withActiveSpan(ignored, () => g.wx.request({ url: 'https://api.example.com/accepted-child' }));
+    ignored.end();
     root.end();
     await flush(2000);
     const spans = collectSpans(captured);
-    expect(spans.map((span) => span.name)).toEqual(
-      expect.arrayContaining(['business-root', 'GET https://api.example.com/accepted-child']),
-    );
-    expect(spans.some((span) => span.name.includes('ignored-child'))).toBe(false);
     expect(spans).toHaveLength(2);
+    expect(spans).toEqual(
+      expect.arrayContaining([
+        expect.objectContaining({ name: 'business-root', span_id: root.spanContext().spanId }),
+        expect.objectContaining({
+          name: 'GET https://api.example.com/accepted-child',
+          trace_id: root.spanContext().traceId,
+          parent_span_id: root.spanContext().spanId,
+        }),
+      ]),
+    );
     expect(hostRequest).toHaveBeenCalledTimes(2);
   });
 
