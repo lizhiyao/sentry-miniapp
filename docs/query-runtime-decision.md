@@ -4,15 +4,15 @@
 
 ## Core 接缝与宿主职责
 
-Core 11.27.0 通过 `new URLSearchParams(record).toString()` 生成 [envelope 鉴权地址](https://github.com/getsentry/sentry-javascript/blob/11.27.0/packages/core/src/api.ts)。SDK 检查宿主能否按名称与值正确编码这组参数。满足要求的构造器保持原身份，包含不可改写且仅接受 record 的宿主实现。
+Core 11.28.0 通过 `new URLSearchParams(record).toString()` 生成 [envelope 鉴权地址](https://github.com/getsentry/sentry-javascript/blob/11.28.0/packages/core/src/api.ts)。SDK 检查宿主能否按名称与值正确编码这组参数。满足要求的构造器保持原身份，包含不可改写且仅接受 record 的宿主实现。
 
-网络 span 的[查询参数过滤](https://github.com/getsentry/sentry-javascript/blob/11.27.0/packages/core/src/utils/data-collection/filterQueryParams.ts)由 Core 解码参数名，处理 `+`、百分号编码以及解码失败时的值遮蔽。此路径不再调用 `URLSearchParams.keys()`。宿主缺少完整 URL 时，SDK 仍通过自身的采集策略生成属性。
+网络 span 的[查询参数过滤](https://github.com/getsentry/sentry-javascript/blob/11.28.0/packages/core/src/utils/data-collection/filterQueryParams.ts)由 Core 解码参数名，处理 `+`、百分号编码以及解码失败时的值遮蔽。此路径不再调用 `URLSearchParams.keys()`。宿主缺少完整 URL 时，SDK 仍通过自身的采集策略生成属性。Core 11.28 已将 `parseUrl` 和 `getSanitizedUrlString` 标为弃用。当前版本保留它们以支持没有 URL 构造器的宿主。替换前需验证相对路径、平台文件协议、凭据脱敏和缺少 URL 的场景。
 
-Core 的[请求数据规范化集成](https://github.com/getsentry/sentry-javascript/blob/11.27.0/packages/core/src/integrations/requestdata.ts)另有 pair 序列输入。该集成未进入小程序 SDK 的实际产物。回退构造器的额外输入一致性由包消费检查保护。
+Core 的[请求数据规范化集成](https://github.com/getsentry/sentry-javascript/blob/11.28.0/packages/core/src/integrations/requestdata.ts)另有 pair 序列输入。该集成未进入小程序 SDK 的实际产物。回退构造器的额外输入一致性由包消费检查保护。
 
 ## 必要性与取舍的证据
 
-[v1.20.4](https://github.com/lizhiyao/sentry-miniapp/blob/v1.20.4/src/polyfills.ts) 已经包含手写 URLSearchParams 回退，并非完全依靠宿主。其 [Core 10.74.0](https://github.com/getsentry/sentry-javascript/blob/10.74.0/packages/core/src/api.ts) 与 Core 11.27.0 的 endpoint 都使用 record 构造查询字符串；正常 DSN 鉴权与固定 SDK 名称／版本主要是 ASCII 输入。复核 v1 回退与真实 Core 11 的组合，普通 endpoint 和 `safe=a+b&token=secret&dup=1&dup=2` 的 span 查询脱敏均可正常工作。没有用户报告故障，与常见路径能够工作并不矛盾；升级 Core 本身不能证明必须替换这个回退。
+[v1.20.4](https://github.com/lizhiyao/sentry-miniapp/blob/v1.20.4/src/polyfills.ts) 已经包含手写 URLSearchParams 回退，并非完全依靠宿主。其 [Core 10.74.0](https://github.com/getsentry/sentry-javascript/blob/10.74.0/packages/core/src/api.ts) 与 Core 11.28.0 的 endpoint 都使用 record 构造查询字符串；正常 DSN 鉴权与固定 SDK 名称／版本主要是 ASCII 输入。复核 v1 回退与真实 Core 11 的组合，普通 endpoint 和 `safe=a+b&token=secret&dup=1&dup=2` 的 span 查询脱敏均可正常工作。没有用户报告故障，与常见路径能够工作并不矛盾；升级 Core 本身不能证明必须替换这个回退。
 
 改用成熟依赖的主要收益是删除重复维护的解析、编码与迭代算法。v1 回退在直接解析 `+`、非法 UTF-8 或序列化孤立 surrogate 时存在标准行为差异，但这些独立输入探针不能证明常规 SDK 上报失败。不能仅为扩大标准测试覆盖而无限增加兼容范围。
 

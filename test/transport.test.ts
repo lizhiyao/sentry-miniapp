@@ -8,6 +8,7 @@ import {
 } from '../src/transports/xhr';
 import { Envelope } from '@sentry/core';
 import { resetPlatformCache } from '../src/crossPlatform';
+import { createEventEnvelope } from './support/envelopes';
 
 const SENTRY_ENVELOPE_CONTENT_TYPE = 'application/x-sentry-envelope';
 
@@ -526,31 +527,51 @@ describe('Transport', () => {
       },
     );
 
-    it('should handle non-200 status codes', async () => {
-      const mockRequest = vi.fn().mockImplementation((options) => {
-        (options as any).success({
-          statusCode: 400,
-        });
-      });
-      (global as any).wx = { request: mockRequest };
-
-      // Reset the SDK cache to pick up the new mock
+    it.each([400, 413, 500])('HTTP %i 保留响应状态并记录一次发送失败', async (statusCode) => {
+      const request = vi.fn(({ success }) => success({ statusCode }));
+      vi.stubGlobal('wx', { request });
       resetPlatformCache();
-
+      const recordDroppedEvent = vi.fn();
       const transport = createMiniappTransport({
-        url: 'https://sentry.io/api/123/store/',
-        recordDroppedEvent: () => {},
+        url: 'https://sentry.io/api/123/envelope/',
+        recordDroppedEvent,
       });
+      const response = await transport.send(createEventEnvelope('failed'));
+      expect(response.statusCode).toBe(statusCode);
+      expect(recordDroppedEvent.mock.calls).toEqual([['send_error', 'error', 1]]);
+    });
 
-      // Create a proper envelope format
-      const envelope: Envelope = [
-        { event_id: 'test-id-4', sent_at: '2022-01-01T00:00:00.000Z' },
-        [[{ type: 'event' }, { message: 'status code test', event_id: 'test-id-4' }]],
-      ];
-
-      const response = await transport.send(envelope as any);
-
-      expect(response.statusCode).toBe(400);
+    it.each([413, 429])('HTTP %i 遵守限流头中更长的全局期限，到期后恢复', async (statusCode) => {
+      vi.useFakeTimers();
+      try {
+        const request = vi.fn(({ success }) =>
+          success({
+            statusCode,
+            header: { 'X-Sentry-Rate-Limits': '1:error:organization, 5::organization' },
+          }),
+        );
+        vi.stubGlobal('wx', { request });
+        resetPlatformCache();
+        const recordDroppedEvent = vi.fn();
+        const transport = createMiniappTransport({
+          url: 'https://sentry.io/api/123/envelope/',
+          recordDroppedEvent,
+        });
+        const send = () => transport.send(createEventEnvelope('limited'));
+        await send();
+        await vi.advanceTimersByTimeAsync(2000);
+        await send();
+        expect(request).toHaveBeenCalledTimes(1);
+        expect(recordDroppedEvent.mock.calls).toEqual([
+          ...(statusCode === 413 ? [['send_error', 'error', 1]] : []),
+          ['ratelimit_backoff', 'error', 1],
+        ]);
+        await vi.advanceTimersByTimeAsync(3000);
+        await send();
+        expect(request).toHaveBeenCalledTimes(2);
+      } finally {
+        vi.useRealTimers();
+      }
     });
   });
 

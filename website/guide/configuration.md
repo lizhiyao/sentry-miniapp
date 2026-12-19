@@ -120,7 +120,9 @@ Sentry.logger.info('checkout completed', { orderId: 'order_123' });
 
 `sendClientReports` 默认 `true`，设为 `false` 可关闭上报丢弃统计。报告记录采样、过滤和发送失败等原因，通过同一发送通道交付，不能绕过隐私门禁。发送失败的报告不写入离线缓存。
 
-失败尝试可能随后通过重试送达，因此报告中的 `network_error` 数量不等于最终丢失数量。`flush()` 会尝试排出当前报告；后续产生的丢弃计数留待下一轮。
+默认发送通道遇到 HTTP 400 及以上的错误响应（429 除外）会记录 `send_error`。如果服务端要求限流，SDK 会在限流期间跳过受限数据，记录为 `ratelimit_backoff`。网络失败的数据可能通过重试送达，因此 `network_error` 数量不等于最终丢失数量。
+
+`flush()` 尝试发送已有统计，之后产生的计数留待下一轮。显式调用 `close()` 时，若在途事件在关闭期限内处理完毕，SDK 还会尝试补发等待期间新增的统计，例如异步 `beforeSend` 返回 `null` 产生的计数。补发发生在等待网络请求完成之前，之后才收到的 HTTP 错误可能未计入最后一份报告。重新初始化替换旧实例时，旧实例不会执行这次补发。
 
 ## 接入诊断
 
@@ -199,6 +201,8 @@ Sentry.setConsent(false);
 ```
 
 同意状态属于当前 client，新的 `init({ requireConsent: true })` 默认未同意，不继承旧授权。授权后会尝试发送已准备好的日志、指标和 span，并补发缓存；回前台或网络恢复时也会尝试重放。撤回后排队请求停止启动，在途请求在宿主支持时尝试取消；已传输的字节无法撤回，业务请求不受影响。
+
+在调用 `close()` 后、关闭完成前，仍可用 `setConsent(false)` 撤回同意，阻止尚未发出的请求，包括丢弃统计补报。此时 `setConsent(true)` 不会重新开启发送。
 
 开启 `requireConsent` 会使用 `consentCache*` 缓冲，即使 `enableOfflineCache: false`。目标 DSN／tunnel 或不兼容策略变化会丢弃旧记录，容量和 TTL 调整只裁剪兼容记录。撤回或关闭不会自动清空已保存的数据。
 

@@ -163,8 +163,10 @@ describe('client reports 的真实 core flush 与隐私契约', () => {
     ]);
   });
 
-  it('close 排报告一次，dispose/closed 不清 outcomes 或产生实际网络', async () => {
+  it('close 排报告一次，报告钩子和关闭后的计数均不再发网', async () => {
     const client = start();
+    client.on('beforeEnvelope', () => client.recordDroppedEvent('network_error', 'error'));
+    client.on('afterEnvelope', () => client.recordDroppedEvent('network_error', 'error'));
     client.recordDroppedEvent('sample_rate', 'error');
     const closed = client.close();
     await vi.advanceTimersByTimeAsync(1);
@@ -177,6 +179,45 @@ describe('client reports 的真实 core flush 与隐私契约', () => {
     expect(beforeEnvelope).not.toHaveBeenCalled();
     expect(reports()).toHaveLength(1);
   });
+
+  it('报告的 afterEnvelope 不污染仍在处理的事件产生的补报', async () => {
+    let release!: (value: null) => void;
+    const pending = new Promise<null>((resolve) => {
+      release = resolve;
+    });
+    const client = start({ beforeSend: () => pending });
+    const after = vi.fn(() => client.recordDroppedEvent('network_error', 'error'));
+    client.on('afterEnvelope', after);
+    client.captureMessage('pending');
+    client.recordDroppedEvent('sample_rate', 'error');
+    const closing = client.close();
+    await vi.advanceTimersByTimeAsync(0);
+    expect(after).toHaveBeenCalledOnce();
+    release(null);
+    await vi.advanceTimersByTimeAsync(1);
+    expect(await closing).toBe(true);
+    expect(reports().map((report) => report.discarded_events)).toEqual([
+      [{ reason: 'sample_rate', category: 'error', quantity: 1 }],
+      [{ reason: 'before_send', category: 'error', quantity: 1 }],
+    ]);
+  });
+
+  it('补报的 beforeEnvelope 抛错时仍完成关闭且不产生未处理的拒绝', async () => {
+    const client = start({ beforeSend: () => Promise.resolve(null) });
+    const rejectReport = vi.fn(() => {
+      throw new Error('client report hook failed');
+    });
+    client.on('beforeEnvelope', rejectReport);
+    client.captureMessage('pending');
+    const closing = client.close();
+    // 使用真实 Core 的异步 sendEnvelope，未处理的拒绝会使 Vitest 失败。
+    await vi.advanceTimersByTimeAsync(1);
+    expect(await closing).toBe(true);
+    expect(rejectReport).toHaveBeenCalledOnce();
+    expect(envelopes).toEqual([]);
+    expect(client.getOptions().enabled).toBe(false);
+  });
+
   it('原生拒绝入口复用过滤、回调和采样顺序，最终报告与 Session 状态一致', async () => {
     const modes = [
       'pass',
@@ -248,25 +289,68 @@ describe('client reports 的真实 core flush 与隐私契约', () => {
     }
   });
 
-  it('异步 processor 在 flush 开始后 drop，仅在下一次 flush 提交报告', async () => {
-    const client = start();
-    let finish!: (value: null) => void;
-    client.addEventProcessor(
-      () =>
-        new Promise<null>((resolve) => {
-          finish = resolve;
-        }),
-    );
+  it.each(['flush', 'close', 'replace', 'timeout', 'no-consent'] as const)(
+    '异步 processor 丢弃事件时，只有显式关闭在本次排空内补报（%s）',
+    async (mode) => {
+      const client = start({ requireConsent: mode === 'no-consent' });
+      let finish!: (value: null) => void;
+      client.addEventProcessor(
+        () =>
+          new Promise<null>((resolve) => {
+            finish = resolve;
+          }),
+      );
+      client.captureMessage('pending');
+      client.recordDroppedEvent('sample_rate', 'error');
+      const first = [{ reason: 'sample_rate', category: 'error', quantity: 1 }];
+      const late = [{ reason: 'event_processor', category: 'error', quantity: 1 }];
+      const batches = () => reports().map((report) => report.discarded_events);
+      const draining = mode === 'flush' ? client.flush() : client.close(10);
+      // 即使已经进入 close 等待，被新实例替换后也不能再启动补报。
+      if (mode === 'replace') expect(client.retireRuntime()).toBe(draining);
+      expect(batches()).toEqual(mode === 'no-consent' ? [] : [first]);
+      if (mode !== 'timeout') finish(null);
+      await vi.advanceTimersByTimeAsync(10);
+      expect(await draining).toBe(mode !== 'timeout');
+      if (mode === 'timeout') {
+        finish(null);
+        await vi.advanceTimersByTimeAsync(1);
+      }
+      if (mode === 'flush') {
+        expect(batches()).toEqual([first]);
+        await drain(client);
+      }
+      if (mode === 'no-consent') expect(batches()).toEqual([]);
+      else if (mode === 'flush' || mode === 'close') expect(batches()).toEqual([first, late]);
+      else expect(batches()).toEqual([first]);
+    },
+  );
+
+  it('显式关闭在 transport.flush 前补报，报告钩子产生的计数不触发追加发送', async () => {
+    const sends: string[] = [];
+    const client = start({
+      beforeSend: () => Promise.resolve(null),
+      transport: () => ({
+        send: (envelope: Envelope) => {
+          envelopes.push(envelope);
+          sends.push('send');
+          return Promise.resolve({});
+        },
+        flush: () => {
+          sends.push('flush');
+          return Promise.resolve(true);
+        },
+      }),
+    });
+    client.on('beforeEnvelope', () => client.recordDroppedEvent('network_error', 'error'));
     client.captureMessage('pending');
-    const flushing = client.flush();
-    expect(reports()).toEqual([]);
-    finish(null);
+    const closing = client.close();
+    expect(client.close()).toBe(closing);
     await vi.advanceTimersByTimeAsync(1);
-    expect(await flushing).toBe(true);
-    expect(reports()).toEqual([]);
-    await drain(client);
+    expect(await closing).toBe(true);
+    expect(sends).toEqual(['send', 'flush']);
     expect(reports()[0]!.discarded_events).toEqual([
-      { reason: 'event_processor', category: 'error', quantity: 1 },
+      { reason: 'before_send', category: 'error', quantity: 1 },
     ]);
   });
 

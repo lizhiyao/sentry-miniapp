@@ -118,7 +118,7 @@ Core 的 `defineIntegration` 会将工厂入参写入返回实例的 `_options`�
 
 公共捕获 API 仍通过 Core 路由到 client。`MiniappClient` 先检查采集终态，并准备采集时的 scope／Session 引用，随后调用 `super.capture*`。
 
-Core 11.27 先按 `sampleRate` 决定是否发送错误。命中采样时，事件经 `preprocessEvent`、scope 合并、processors、normalization、`postprocessEvent` 和 `beforeSend` 后，Core 更新 Session 并发送 envelope。未命中采样时，只有错误仍可能影响 Session，Core 才运行过滤流程并在通过后更新会话。被过滤的错误不计入 Session。
+Core 先按 `sampleRate` 决定是否发送错误。命中采样时，事件经 `preprocessEvent`、scope 合并、processors、normalization、`postprocessEvent` 和 `beforeSend` 后，Core 更新 Session 并发送 envelope。未命中采样时，只有错误仍可能影响 Session，Core 才运行过滤流程并在通过后更新会话。被过滤的错误不计入 Session。
 
 宿主 Debug ID 同步挂在公开 `preprocessEvent` 上。默认环境 processor 只填缺失维度，保留用户字段和显式 `null`。自动环境信息属于 client，不写共享 isolation scope，以免初始化、路由或关闭串改其它业务上下文。
 
@@ -308,6 +308,8 @@ SDK 复用 `makeOfflineTransport` 管理入库和重试，只补 `shouldSend`／
 
 Core 11.6 没有公开的 offline timer 取消接口。永久 shutdown 先关闭重放／存储门禁，再用公开无参数 transport flush 将长退避替换为一次最短 tick（当前 100ms）；该 tick 不读盘、不发网。已关闭的底层 flush 门禁避免清理时再启动用户任务；晚到发送的 SDK 等待已结算，不会把原响应的 Retry-After 重新带回重试。临时 stopReplay 保留暂停／恢复语义，不当作永久关闭。
 
+默认 transport 由 Core 处理 HTTP 响应和限流。除 429 外，状态码大于等于 400 的失败记为 `send_error`。413 也处理限流头，同一类别受全局和分类限流共同约束时取较晚的到期时间。限流期间在本地跳过的条目记为 `ratelimit_backoff`。
+
 Core 默认 transport 将发送 Promise 拒绝记为 `network_error` client report；撤回同意导致在途／排队请求取消时也沿用这一语义。符合缓存策略的原 envelope 可同时入库，重新同意后仍可能送达。因此该计数不能解释成最终永久丢失条数，也不能仅凭它判断 consent 失效。SDK 不拦截或重写 Core outcome 管道；回归检查取消后的缓存、重放事件和最终 client report 三者，而不是消除这个计数。
 
 隐私身份采用 `miniapp-privacy-v3`：白名单记录 Core 已解析的 userInfo、有效 infer_ip、query CollectBehavior，以及 SDK 的有效 outgoing 正文方向、正文上限、敏感片段、requireConsent 和业务 `cachePrivacyVersion`。片段小写／排序／去重，空 deny 与 true 等价；关闭正文时忽略未生效的正文上限。容量／TTL 不进入身份，任何非等价策略（包括放宽）均让旧根以 policy_changed 整批失效，不重新处理或挂接旧 envelope；旧 v2 身份首次读取也失效。外部 hooks、自定义集成（含正文排除正则）、Replay 隐私规则由业务修订号覆盖，不序列化函数或尝试证明正则等价。
@@ -331,11 +333,15 @@ SDK 自请求通过 [requestMarker.ts](src/transports/requestMarker.ts)识别，
 | 接缝                                    | 为什么保留                                                                                                                                  | 回归与移除条件                                                                                                                                                                               |
 | --------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | `MiniappClient._updateSessions` 和 `_canErrorChangeSessions` | 用采集时的会话决定是否更新，空快照阻止新会话触发未采样事件的过滤。状态变更交给 Core 的 `_updateSessionFromEvent` | [client-capture](test/client-capture.realcore.test.ts)、[session](test/session.test.ts) 覆盖异步替换、并发、采样和空会话。Core 提供等价的采集时关联后移除 |
-| `MiniappClient._isClientDoneProcessing` | 在有限 Core tick 之间检查 dispose，取消无期限 processing 等待；单独 `Promise.race` 无法取消 Core timer，反复调用公开 flush 会重复业务 hooks | [client-lifecycle](test/client-lifecycle.realcore.test.ts)：永不完成 processor、无期限 flush／close、timer 与预算；Core 提供可取消等待后移除                                                 |
+| `MiniappClient._isClientDoneProcessing` | 在有限 Core tick 之间检查 dispose，取消无期限 processing 等待。显式关闭时在处理结束后、transport.flush 前补交丢弃统计，避免重复调用公开 flush 和业务 hooks | [client-lifecycle](test/client-lifecycle.realcore.test.ts) 和 [client-reports](test/client-reports.realcore.test.ts) 覆盖取消、预算与补报。Core 提供可取消等待和等价的报告时机后移除                                                 |
 | `_unhandledSessionStatus = 'unhandled'` | JS 未处理异常不能作为宿主进程崩溃证据                                                                                                       | [session.realcore](test/session.realcore.test.ts)：错误状态与单次终态；Core 有等价公开宿主配置后替换                                                                                         |
 | `coreCompat.filterKeyValueData`         | 唯一生产入口重导出 `_INTERNAL_filterKeyValueData`，过滤算法与 Core 保持一致，不复制内置敏感名单或放行 fallback                              | [data-collection](test/data-collection.test.ts)、[page-data-collection](test/page-data-collection.realcore.test.ts)：键值／URL／JSON／form 和最终 payload；公开过滤 API 可表达同等契约后迁移 |
 
-UTF-8 编码与字节预算共用 `coreCompat` 的标量转换，TextEncoder 不可用时通过 Core 公开 singleton 注册编码回退；不修改 Core 私有队列或 hooks。client reports 使用 SDK 自有 Map 和公开 recorder／envelope 入口，不读写 `_outcomes` 或调用 `_flushOutcomes`；发送前交换批次，发送 hook 新增的 drop 留到下次 flush，见 [client-reports](test/client-reports.realcore.test.ts)。
+UTF-8 编码与字节预算共用 `coreCompat` 的标量转换，TextEncoder 不可用时通过 Core 公开 singleton 注册编码回退；不修改 Core 私有队列或 hooks。client reports 使用 SDK 自有 Map 和公开 recorder／envelope 入口，不读写 `_outcomes` 或调用 `_flushOutcomes`。
+
+普通 `flush()` 在 Core 排出日志等缓冲后同步发送已有统计，发送前交换批次，之后产生的计数留给下一次调用。显式 `close()` 保留这次发送，避免等待超时连已有统计也无法提交。在途处理完成后，SDK 在同一次 Core flush 排空 transport 之前尝试补交新增统计。此后到达的 HTTP 失败可能赶不上本次补报。已被替换的实例不补报。关闭期间仍接受撤回同意，阻止新请求并尝试取消在途请求，但不接受重新授权。
+
+关闭时，报告发送及其 `afterEnvelope` 回调各自只在同步执行期间防止重入。两者之间的网络等待不阻止记录其他事件的丢弃。Core 在进入 transport 异常处理前调用 `beforeEnvelope`，因此 SDK 单独处理报告发送 Promise 的拒绝，避免钩子异常成为未处理的拒绝。
 
 公开入口仍有需要验证的协议假设：`encodePolyfill` singleton 键、`_sentryDebugIds`／`_debugIds` 全局 map，以及 `getDefaultCurrentScope()` 对默认持久根的身份语义。升级时须同时检查缺编码器的线上字节、最终 `debug_meta` 和同步／异步临时 scope 的初始化回归，不能只登记 protected 方法。
 
