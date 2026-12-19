@@ -48,7 +48,7 @@ Sentry.init({
 
 ### 配置变化后，哪些历史缓存会失效
 
-本节的有效隐私策略比较与 `cachePrivacyVersion` 从 **2.3.1** 提供。升级已有项目时，先看 [2.3.x 升级说明](/guide/migration-2.0#upgrade-2-3-1)，确认旧缓存的处理方式。
+本节的有效隐私策略比较与 `cachePrivacyVersion` 从 **2.3.1** 提供。从 2.3.1 升级到 2.3.2 时，兼容的旧缓存可能继续补发。重放不会重新运行 `beforeSendLog` 和 `beforeSendMetric`。如果依赖这两个回调删除 Scope 属性，先按 [2.3.2 升级说明](/guide/migration-2.0#upgrade-2-3-2)决定是否丢弃旧缓存。
 
 SDK 只重放目标和有效隐私策略相同的缓存。重新 `init()` 时，收紧或放宽 query 规则、修改用户信息／IP 推断策略、正文采集方向或有效正文上限、`sensitiveKeys`，都会使旧缓存整批失效，并记录 `policy_changed`。旧 envelope 不会重新执行新 client 的 `beforeSend`，因此不能用它补救历史缓存中的字段。
 
