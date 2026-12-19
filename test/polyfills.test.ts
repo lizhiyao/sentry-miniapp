@@ -35,7 +35,7 @@ describe('标准能力启动边界', () => {
 
     class CoreQueryParams extends nativeURLSearchParams {
       constructor(init?: ConstructorParameters<typeof URLSearchParams>[0]) {
-        if (Array.isArray(init)) throw new Error('Pair inputs are unavailable');
+        if (typeof init === 'string' || Array.isArray(init)) throw new Error('Record input only');
         super(init);
       }
     }
@@ -50,6 +50,11 @@ describe('标准能力启动边界', () => {
 
     for (const incomplete of [
       class URLSearchParams {},
+      class IncorrectEncoding extends nativeURLSearchParams {
+        override toString() {
+          return decodeURIComponent(super.toString());
+        }
+      },
       class URLSearchParams {
         constructor() {
           throw new Error('Unavailable query API');

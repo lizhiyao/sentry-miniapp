@@ -57,7 +57,7 @@ import { SDK_NAME, SDK_VERSION } from './version';
 import { syncDebugIdsToCoreGlobal } from './debugIds';
 import { miniappStackParser } from './stacktrace';
 import { registerClientSpanDimensions } from './spanDimensions';
-import { SessionCapture } from './sessionCapture';
+import { resolveScopeSession } from './sessionCapture';
 
 /** 在安装宿主观测、构造资源或替换旧 runtime 前拒绝会被 Core 静默忽略的配置。 */
 export function assertSupportedOptions(options: Pick<MiniappOptions, 'traceLifecycle'>): void {
@@ -188,7 +188,8 @@ export class MiniappClient extends Client<MiniappClientOptions> {
   private readonly _revokeTransport: () => void;
   private readonly _transportRuntime: TransportRuntimeHandle | undefined;
   private readonly _offlineStore: MiniappOfflineStore | undefined;
-  private readonly _sessionCapture: SessionCapture;
+  // null 表示采集时没有会话，缺少键表示绕过 SDK capture 的 Core 调用。
+  private readonly _capturedSessions = new WeakMap<Scope, Session | null>();
   private readonly _sessionSendOperations = new WeakMap<
     Session,
     { inBeforeSend: boolean; pendingCapture: boolean }
@@ -260,7 +261,6 @@ export class MiniappClient extends Client<MiniappClientOptions> {
     const environment = new EnvironmentState(options);
     const lifetime = new ClientLifetime();
     const pendingOperationStops = new Set<() => void>();
-    const sessionCapture = new SessionCapture();
     const dsn = options.dsn ? makeDsn(options.dsn) : undefined;
     let shutdownTransport = (): void => {};
     let revokeTransport = (): void => {};
@@ -352,10 +352,10 @@ export class MiniappClient extends Client<MiniappClientOptions> {
       sendClientReports: options.sendClientReports ?? true,
       beforeSend: (event, hint) => {
         const result = beforeSend ? withTelemetryCritical(() => beforeSend(event, hint)) : event;
-        // 每次 callback 结果独立绑定，业务复用同一对象也不能串 Session；非法结果仍由 core 验证。
-        const bind = (processed: typeof event | null): typeof event | null =>
-          sessionCapture.bind(isPlainObject(processed) ? { ...processed } : processed, hint);
-        return isThenable(result) ? resolvedSyncPromise(result).then(bind) : bind(result);
+        // 隔离复用的业务对象，避免 Core 在发送时改写原对象。
+        const copy = (processed: typeof event | null): typeof event | null =>
+          isPlainObject(processed) ? { ...processed } : processed;
+        return isThenable(result) ? resolvedSyncPromise(result).then(copy) : copy(result);
       },
       beforeSendLog: (log) => {
         if (!lifetime.acceptsTelemetry()) return null;
@@ -504,7 +504,6 @@ export class MiniappClient extends Client<MiniappClientOptions> {
     this._shutdownTransport = shutdownTransport;
     this._revokeTransport = revokeTransport;
     this._transportRuntime = transportRuntime;
-    this._sessionCapture = sessionCapture;
     this._discardLateLogMetrics = () => {
       if (discardingLogMetrics) return;
       discardingLogMetrics = true;
@@ -543,9 +542,6 @@ export class MiniappClient extends Client<MiniappClientOptions> {
         }
       }
     });
-    this.on('postprocessEvent', (event, hint) => {
-      sessionCapture.bind(event, hint);
-    });
     this.addEventProcessor((event) => environment.fillEvent(event));
 
     if (usesCustomTransport) {
@@ -582,10 +578,17 @@ export class MiniappClient extends Client<MiniappClientOptions> {
     );
   }
 
+  private _captureScope(current: Scope = getCurrentScope(), isolation?: Scope): Scope {
+    const session = resolveScopeSession(current, isolation);
+    const scope = current.clone();
+    scope.setSession(session);
+    this._capturedSessions.set(scope, session ?? null);
+    return scope;
+  }
+
   public override captureException(exception: unknown, hint?: EventHint, scope?: Scope): string {
     if (!this._lifetime.acceptsTelemetry()) return hint?.event_id ?? uuid4();
-    const captured = this._sessionCapture.prepare(hint, scope);
-    return super.captureException(exception, captured.hint, captured.scope);
+    return super.captureException(exception, hint, this._captureScope(scope));
   }
 
   public override captureMessage(
@@ -595,25 +598,23 @@ export class MiniappClient extends Client<MiniappClientOptions> {
     scope?: Scope,
   ): string {
     if (!this._lifetime.acceptsTelemetry()) return hint?.event_id ?? uuid4();
-    const captured = this._sessionCapture.prepare(hint, scope);
-    return super.captureMessage(message, level, captured.hint, captured.scope);
+    return super.captureMessage(message, level, hint, this._captureScope(scope));
   }
 
   public override captureEvent(event: Event, hint?: EventHint, scope?: Scope): string {
     if (!this._lifetime.acceptsTelemetry()) return hint?.event_id ?? uuid4();
     const metadata = event.sdkProcessingMetadata;
-    const captured = this._sessionCapture.prepare(
-      hint,
+    const captured = this._captureScope(
       metadata?.capturedSpanScope ?? scope,
       metadata?.capturedSpanIsolationScope,
     );
     if (metadata?.capturedSpanScope) {
       event = {
         ...event,
-        sdkProcessingMetadata: { ...metadata, capturedSpanScope: captured.scope },
+        sdkProcessingMetadata: { ...metadata, capturedSpanScope: captured },
       };
     }
-    return super.captureEvent(event, captured.hint, captured.scope);
+    return super.captureEvent(event, hint, captured);
   }
 
   public override captureSession(session: Session): void {
@@ -640,10 +641,24 @@ export class MiniappClient extends Client<MiniappClientOptions> {
     }
   }
 
-  /** 只选择捕获时的 Session；是否更新、状态和发送时机继续由 core 决定。 */
-  protected override _updateSessionFromEvent(session: Session, event: Event): void {
-    const captured = this._sessionCapture.sessionFor(event, session);
-    if (captured) super._updateSessionFromEvent(captured, event);
+  /** Core 在过滤后才更新会话。保留原 isolation scope 的 lastEventId 等副作用。 */
+  protected override _updateSessions(event: Event, current: Scope, isolation: Scope): void {
+    const session = this._capturedSessions.get(current);
+    if (session === undefined) return super._updateSessions(event, current, isolation);
+    if (session) super._updateSessionFromEvent(session, event);
+  }
+
+  protected override _canErrorChangeSessions(
+    event: Event,
+    hint: EventHint,
+    current: Scope,
+    isolation: Scope,
+  ): boolean {
+    // 已经采样丢弃且采集时没有会话的错误，无需因随后启动的会话运行过滤器。
+    return (
+      this._capturedSessions.get(current) !== null &&
+      super._canErrorChangeSessions(event, hint, current, isolation)
+    );
   }
 
   /** 顶层 API 只路由当前实例；实例 API 永远修改自己的 consent。 */

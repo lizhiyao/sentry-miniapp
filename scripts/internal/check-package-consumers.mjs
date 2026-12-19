@@ -51,7 +51,7 @@ const hostRuntimeModes = [
   'missing-url',
   'partial-url',
   'partial-url-search-params',
-  'partial-query-methods',
+  'invalid-query-encoding',
   'frozen-request',
   'unreadable-browser',
   'missing-reflect',
@@ -115,10 +115,11 @@ if (runtimeMode === 'native-query-only') {
 } else if (coreQueryOnly) {
   hostQueryConstructor = class URLSearchParams extends nativeURLSearchParams {
     constructor(init) {
-      if (Array.isArray(init)) throw new Error('Pair inputs are unavailable');
+      if (typeof init === 'string' || Array.isArray(init)) throw new Error('Record input only');
       super(init);
     }
   };
+  hostQueryConstructor.prototype.keys = undefined;
   Object.defineProperty(hostQueryConstructor.prototype, 'get', { get() {
     throw new Error('Unused method must not be probed');
   }});
@@ -131,9 +132,10 @@ if (runtimeMode === 'native-query-only') {
   globalThis.URL = { createObjectURL() {}, revokeObjectURL() {} };
 } else if (runtimeMode === 'partial-url-search-params') {
   globalThis.URLSearchParams = class URLSearchParams {};
-} else if (runtimeMode === 'partial-query-methods') {
-  globalThis.URLSearchParams = class URLSearchParams extends nativeURLSearchParams {};
-  globalThis.URLSearchParams.prototype.keys = undefined;
+} else if (runtimeMode === 'invalid-query-encoding') {
+  globalThis.URLSearchParams = class URLSearchParams extends nativeURLSearchParams {
+    toString() { return decodeURIComponent(super.toString()); }
+  };
 } else if (runtimeMode === 'frozen-request') {
   Object.freeze(globalThis.Request.prototype);
 } else if (runtimeMode === 'unreadable-browser') {
@@ -620,7 +622,7 @@ try {
     'core-query-readonly',
     'writable-query-nonconfigurable',
     'partial-url-search-params',
-    'partial-query-methods',
+    'invalid-query-encoding',
     'frozen-request',
     'unreadable-browser',
     'missing-url',
