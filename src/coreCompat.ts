@@ -9,12 +9,7 @@ export function ensureURLSearchParams(fallback: typeof URLSearchParams): void {
     const Native = globalThis.URLSearchParams;
     if (typeof Native === 'function') {
       const record = new Native({ sentry_key: 'key', sentry_client: 'sdk/1.0' });
-      const query = new Native('sentry%5Fkey+%E4%B8%AD%2B=');
-      if (
-        record.toString() === 'sentry_key=key&sentry_client=sdk%2F1.0' &&
-        query.keys().next().value === 'sentry_key 中+'
-      )
-        return;
+      if (record.toString() === 'sentry_key=key&sentry_client=sdk%2F1.0') return;
     }
   } catch (_error) {
     // 构造器空壳、不可读 getter 或不完整的方法均使用独立回退。

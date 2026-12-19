@@ -4,20 +4,15 @@
 
 ## Core 接缝与宿主职责
 
-当前 SDK 的实际 ESM／CJS 产物包含两条读取全局 `URLSearchParams` 的 Core 11.6.0 路径：
+Core 11.27.0 通过 `new URLSearchParams(record).toString()` 生成 [envelope 鉴权地址](https://github.com/getsentry/sentry-javascript/blob/11.27.0/packages/core/src/api.ts)。SDK 检查宿主能否按名称与值正确编码这组参数。满足要求的构造器保持原身份，包含不可改写且仅接受 record 的宿主实现。
 
-- [envelope 鉴权地址](https://github.com/getsentry/sentry-javascript/blob/11.6.0/packages/core/src/api.ts)：由 record 生成查询字符串。
-- [查询参数过滤](https://github.com/getsentry/sentry-javascript/blob/11.6.0/packages/core/src/utils/data-collection/filterQueryParams.ts)：网络 span 的 `getHttpSpanDetailsFromUrlObject` 路径解码参数名称，保留原编码、顺序和重复键。宿主缺完整 URL 时，该 URL 对象路径跳过，SDK 仍通过自身的采集策略生成属性。
+网络 span 的[查询参数过滤](https://github.com/getsentry/sentry-javascript/blob/11.27.0/packages/core/src/utils/data-collection/filterQueryParams.ts)由 Core 解码参数名，处理 `+`、百分号编码以及解码失败时的值遮蔽。此路径不再调用 `URLSearchParams.keys()`。宿主缺少完整 URL 时，SDK 仍通过自身的采集策略生成属性。
 
-Core 的[请求数据规范化集成](https://github.com/getsentry/sentry-javascript/blob/11.6.0/packages/core/src/integrations/requestdata.ts)另有 pair 序列输入，但本 SDK 没有装配或重导出该集成，实际产物也不包含它。不能用这条未使用的路径证明本项目必须增加兼容实现。
-
-Core 没有公开的查询参数构造器注入接缝。只设置 tunnel 可以绕开鉴权地址构造，不能补齐实际使用的查询参数过滤；自行复制 endpoint 或过滤算法也会扩大 Core 升级时需要维护的实现范围。
-
-SDK 在 `coreCompat.ensureURLSearchParams` 中只检查实际路径需要的 record 编码与字符串参数名称解码，覆盖百分号编码、`+` 空格与正常 Unicode 名称。`get()`、pair 输入和孤立 surrogate 的完整标准行为不作为宿主可用性的启动条件。满足 SDK 需求的构造器保持原身份，即使没有完整 `URL` 或属性不可改写；回退构造器的额外输入一致性另由包消费检查保护。该检测不实现解析、编码或迭代算法，也不补完整 URL 或包装 fetch／Request／Headers。
+Core 的[请求数据规范化集成](https://github.com/getsentry/sentry-javascript/blob/11.27.0/packages/core/src/integrations/requestdata.ts)另有 pair 序列输入。该集成未进入小程序 SDK 的实际产物。回退构造器的额外输入一致性由包消费检查保护。
 
 ## 必要性与取舍的证据
 
-[v1.20.4](https://github.com/lizhiyao/sentry-miniapp/blob/v1.20.4/src/polyfills.ts) 已经包含手写 URLSearchParams 回退，并非完全依靠宿主。其 [Core 10.74.0](https://github.com/getsentry/sentry-javascript/blob/10.74.0/packages/core/src/api.ts) 与当前 Core 11.6.0 的 endpoint 都使用 record 构造查询字符串；正常 DSN 鉴权与固定 SDK 名称／版本主要是 ASCII 输入。复核 v1 回退与真实 Core 11 的组合，普通 endpoint 和 `safe=a+b&token=secret&dup=1&dup=2` 的 span 查询脱敏均可正常工作。没有用户报告故障，与常见路径能够工作并不矛盾；升级 Core 本身不能证明必须替换这个回退。
+[v1.20.4](https://github.com/lizhiyao/sentry-miniapp/blob/v1.20.4/src/polyfills.ts) 已经包含手写 URLSearchParams 回退，并非完全依靠宿主。其 [Core 10.74.0](https://github.com/getsentry/sentry-javascript/blob/10.74.0/packages/core/src/api.ts) 与 Core 11.27.0 的 endpoint 都使用 record 构造查询字符串；正常 DSN 鉴权与固定 SDK 名称／版本主要是 ASCII 输入。复核 v1 回退与真实 Core 11 的组合，普通 endpoint 和 `safe=a+b&token=secret&dup=1&dup=2` 的 span 查询脱敏均可正常工作。没有用户报告故障，与常见路径能够工作并不矛盾；升级 Core 本身不能证明必须替换这个回退。
 
 改用成熟依赖的主要收益是删除重复维护的解析、编码与迭代算法。v1 回退在直接解析 `+`、非法 UTF-8 或序列化孤立 surrogate 时存在标准行为差异，但这些独立输入探针不能证明常规 SDK 上报失败。不能仅为扩大标准测试覆盖而无限增加兼容范围。
 
@@ -57,14 +52,14 @@ SDK 在 `coreCompat.ensureURLSearchParams` 中只检查实际路径需要的 rec
 
 补丁只有两类职责，源码在 [.yarn/patches](../.yarn/patches/core-js-pure-npm-3.50.0-ef4916a342.patch)：
 
-1. pure 模式始终提供独立的回退构造器，不探测完整 URL，也不读取或包装 fetch／Request／Headers。宿主能力选择由 SDK 完成，避免无关原型改写、getter 触发及把缺少 keys() 的原生构造器误当回退。
+1. pure 模式始终提供独立的回退构造器，不探测完整 URL，也不读取或包装 fetch／Request／Headers。宿主能力选择由 SDK 完成，避免无关原型改写、getter 触发及把不支持 record 编码的原生构造器误当回退。
 2. 输入使用同库 ToString 后接公开 toWellFormed，完成 USVString 转换；保留 null／undefined 值的字符串转换和 Symbol 拒绝。解析、百分号编解码、排序和迭代仍由上游实现。
 
 补丁是有退出条件的依赖适配，不是长期分叉。升级时先在**未修补的新版本**上检查下面的行为，再决定保留哪部分；上游修复一项就删除对应 patch，不为保持 diff 而重新套用：
 
 - 缺少 URLSearchParams 且 Request 原型冻结时，导入成功；fetch／Request 的身份及 Request.prototype.constructor 不变。
 - fetch／Request／Headers 的不可读 getter 不被访问。
-- 没有完整 URL 时仍保留满足 SDK 需求的查询构造器；缺少 get()／pair 输入不能触发替换。缺少必用 keys() 时能独立回退；不可配置但可写的属性能安装回退并保留约束。
+- 宿主只支持 record 编码时保留原构造器，即使缺少完整 URL、keys()、get() 或 pair 输入。record 编码错误时使用独立回退；不可配置但可写的属性能安装回退并保留约束。
 - record、pair 和字符串的孤立 surrogate 转为 U+FFFD，null／undefined 值保留字符串语义，Symbol 拒绝。
 - 非法百分号编码、重复键、live iterator 和回调 receiver 保持已验证行为。
 

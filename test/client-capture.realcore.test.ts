@@ -82,10 +82,21 @@ describe('公共 capture 入口与 core Session/Scope 契约', () => {
     ).toMatchObject({ sid: session.sid, errors: 1 });
   });
 
-  it.each([true, false])(
-    '公开 wrap 固定调用前会话（已有 Session=%s），业务启动 B 后抛错不改记 B',
-    async (hasSession) => {
-      const client = make();
+  it.each([
+    { hasSession: true, sampleRate: 1 },
+    { hasSession: false, sampleRate: 1 },
+    { hasSession: false, sampleRate: 0 },
+  ])(
+    'wrap 固定调用前会话（已有 Session=$hasSession，sampleRate=$sampleRate），业务启动 B 后抛错不改记 B',
+    async ({ hasSession, sampleRate }) => {
+      let beforeSendCalls = 0;
+      const client = make({
+        sampleRate,
+        beforeSend(event) {
+          beforeSendCalls++;
+          return event;
+        },
+      });
       const previous = getCurrentScope().getClient();
       getCurrentScope().setClient(client);
       try {
@@ -105,7 +116,11 @@ describe('公共 capture 入口与 core Session/Scope 契约', () => {
         const next = getIsolationScope().getSession()!;
         await client.flush(100);
         expect(next).toMatchObject({ status: 'ok', errors: 0 });
-        expect(collectEnvelopePayloads<ErrorEvent>(envelopes, ['event'])).toHaveLength(1);
+        // 操作开始时无会话且事件未被采样时，新会话不应触发用户过滤回调。
+        expect(beforeSendCalls).toBe(sampleRate === 0 ? 0 : 1);
+        expect(collectEnvelopePayloads<ErrorEvent>(envelopes, ['event'])).toHaveLength(
+          sampleRate === 0 ? 0 : 1,
+        );
       } finally {
         getCurrentScope().setClient(previous);
       }
@@ -131,11 +146,16 @@ describe('公共 capture 入口与 core Session/Scope 契约', () => {
     expect(unrelated.errors).toBe(0);
   });
 
-  it.each([true, false])(
-    '异步 beforeSend 替换事件仍固定采集时 Session（初始有 Session=%s）',
-    async (hasSession) => {
+  it.each([
+    { hasSession: true, sampleRate: 1 },
+    { hasSession: true, sampleRate: 0 },
+    { hasSession: false, sampleRate: 1 },
+  ])(
+    '异步 beforeSend 替换事件仍固定采集时 Session（初始有 Session=$hasSession，sampleRate=$sampleRate）',
+    async ({ hasSession, sampleRate }) => {
       let resume!: () => void;
       const client = make({
+        sampleRate,
         beforeSend: (event) =>
           new Promise((resolve) => {
             resume = () => resolve({ ...event, message: 'replaced by beforeSend' });
@@ -153,9 +173,9 @@ describe('公共 capture 入口与 core Session/Scope 契约', () => {
       expect(next.status).toBe('ok');
       expect(next.errors).toBe(0);
       if (captured) expect(captured.status).toBe('unhandled');
-      expect(collectEnvelopePayloads<ErrorEvent>(envelopes, ['event'])[0]?.message).toBe(
-        'replaced by beforeSend',
-      );
+      const events = collectEnvelopePayloads<ErrorEvent>(envelopes, ['event']);
+      if (sampleRate === 0) expect(events).toHaveLength(0);
+      else expect(events[0]?.message).toBe('replaced by beforeSend');
     },
   );
 
@@ -180,7 +200,7 @@ describe('公共 capture 入口与 core Session/Scope 契约', () => {
     expect(second.status).toBe('unhandled');
   });
 
-  it('没有 SDK capture hint 的 core 入口仍使用 core 提供的 Session', async () => {
+  it('绕过 SDK capture 的 Core 入口仍使用 Core 提供的 Session', async () => {
     const client = make();
     const scope = new Scope();
     const session = makeSession();

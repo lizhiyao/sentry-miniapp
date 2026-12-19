@@ -118,22 +118,24 @@ describe('RewriteFrames Integration', () => {
   it('uses the official processor and leaves frames without filenames untouched', () => {
     const integration = rewriteFramesIntegration({ prefix: 'miniapp:///' });
     const frameWithoutFilename = { function: 'anonymous' };
+    const original = { filename: '/pages/index.js' };
     const event: Event = {
       exception: {
         values: [
           {
             stacktrace: {
-              frames: [frameWithoutFilename, { filename: '/pages/index.js' }],
+              frames: [frameWithoutFilename, original],
             },
           },
         ],
       },
     };
 
-    const processed = (integration as any).processEvent(event);
-    const frames = processed.exception.values[0].stacktrace.frames;
+    const processed = integration.processEvent!(event, {}, {} as Client) as Event;
+    const frames = processed.exception!.values![0]!.stacktrace!.frames!;
 
-    expect(frames[0]).toBe(frameWithoutFilename);
-    expect(frames[1].filename).toBe('miniapp:///pages/index.js');
+    expect(frames[0]).toEqual(frameWithoutFilename);
+    expect(original.filename).toBe('/pages/index.js');
+    expect(frames[1]!.filename).toBe('miniapp:///pages/index.js');
   });
 });

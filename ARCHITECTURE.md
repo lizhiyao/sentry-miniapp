@@ -77,7 +77,7 @@ flowchart TD
 
 ### 运行时能力准备
 
-公共入口先加载 `polyfills-bootstrap`，先于 Core 和其它 SDK 模块补齐所需的运行时能力。构建目标 ES2015 只约束语法，不能保证宿主具备更新的标准方法：入口按需内联 `core-js` 的 globalThis、Array.prototype.includes、Object.entries／values／fromEntries、Promise.allSettled、String.prototype.isWellFormed／toWellFormed 模块，覆盖 Core 实际调用的接缝，不引入完整 Promise polyfill 或替换宿主 Promise 构造器。URLSearchParams 使用同版本 `core-js-pure` 的公开入口作为独立回退；`coreCompat` 只检查实际 Core 路径所需的 record 编码／字符串名称解码，不以完整 URL、get() 或 pair 输入为前提，保留满足 SDK 需求的宿主构造器。安装回退保持已有数据属性的约束；不可配置但可写的数据属性也可安装。固定版本的小范围 Yarn patch 在 pure 模式跳过完整 URL 与 fetch／Request／Headers 的探测和包装，并在查询参数输入处复用同库 ToString 与 String.prototype.toWellFormed 完成 USVString 转换。解析、编码和迭代算法仍由依赖维护，不补完整 URL；候选比较、补丁范围和退出条件见[查询参数依赖取舍](docs/query-runtime-decision.md)。标准方法的迭代、Symbol 键、getter 和 thenable 语义由依赖维护，不另写字符串修复、表单编码和全局发现算法；全局模块也使用 core-js 的共享注册与函数源码标记机制。能力按进程安装，不随 client 关闭卸载；这不是对任意 ES5 引擎的支持承诺，Promise、Symbol、Map／Set、WeakMap／WeakSet、typed arrays 等基础能力仍由宿主提供。
+公共入口先加载 `polyfills-bootstrap`，先于 Core 和其它 SDK 模块补齐所需的运行时能力。构建目标 ES2015 只约束语法，不能保证宿主具备更新的标准方法：入口按需内联 `core-js` 的 globalThis、Array.prototype.includes、Object.entries／values／fromEntries、Promise.allSettled、String.prototype.isWellFormed／toWellFormed 模块，覆盖 Core 实际调用的接缝，不引入完整 Promise polyfill 或替换宿主 Promise 构造器。URLSearchParams 使用同版本 `core-js-pure` 的公开入口作为独立回退；`coreCompat` 只检查 envelope 鉴权地址所需的 record 编码，查询名称解码由 Core 负责，保留满足 SDK 需求的宿主构造器。安装回退保持已有数据属性的约束；不可配置但可写的数据属性也可安装。固定版本的小范围 Yarn patch 在 pure 模式跳过完整 URL 与 fetch／Request／Headers 的探测和包装，并在查询参数输入处复用同库 ToString 与 String.prototype.toWellFormed 完成 USVString 转换。解析、编码和迭代算法仍由依赖维护，不补完整 URL；候选比较、补丁范围和退出条件见[查询参数依赖取舍](docs/query-runtime-decision.md)。标准方法的迭代、Symbol 键、getter 和 thenable 语义由依赖维护，不另写字符串修复、表单编码和全局发现算法；全局模块也使用 core-js 的共享注册与函数源码标记机制。能力按进程安装，不随 client 关闭卸载；这不是对任意 ES5 引擎的支持承诺，Promise、Symbol、Map／Set、WeakMap／WeakSet、typed arrays 等基础能力仍由宿主提供。
 
 自身的 flush 清理通过成功／失败两条 then 分支完成，不依赖 Promise.finally。core-js 不提供 TextEncoder，SDK 的字节预算也需要无需分配编码结果的长度计算，因此 `coreCompat` 保留共用 UTF-8 标量转换；精确 ArrayBuffer 复制属于宿主请求适配。TextEncoder 经过构造及 UTF-8 标量编码检查；缺失、空壳或编码失败时，通过 Core 公开 singleton 注册现有 UTF-8 回退，保留已有编码 singleton，不改写宿主 TextEncoder。构建语法转换、标准库补齐和宿主 API 检测分别解决不同层面的兼容性，不能相互替代。
 
@@ -118,13 +118,11 @@ Core 的 `defineIntegration` 会将工厂入参写入返回实例的 `_options`�
 
 公共捕获 API 仍通过 Core 路由到 client。`MiniappClient` 先检查采集终态，并准备采集时的 scope／Session 引用，随后调用 `super.capture*`。
 
-Core 的 `_processEvent` 在等待 processors／`beforeSend` 前选定 current／isolation Session，普通异步完成不会重新选择 Session。SDK 额外保护的是更早的操作捕获边界：业务包装之后才创建的 Session 不能接收此前操作的错误，明确捕获到空 Session 时也不能回落到后来会话。
-
-在当前固定 Core 实现中，主要路径为：事件准备（含 `preprocessEvent`）→ 合并 scope、processors 与 normalization → `postprocessEvent` → 用户 `beforeSend` 与结果校验 → Session 错误更新 → 错误 `sampleRate` → `sendEvent`／envelope。Core 升级时须复核顺序；SDK 不复制这段 pipeline。
+Core 11.27 先按 `sampleRate` 决定是否发送错误。命中采样时，事件经 `preprocessEvent`、scope 合并、processors、normalization、`postprocessEvent` 和 `beforeSend` 后，Core 更新 Session 并发送 envelope。未命中采样时，只有错误仍可能影响 Session，Core 才运行过滤流程并在通过后更新会话。被过滤的错误不计入 Session。
 
 宿主 Debug ID 同步挂在公开 `preprocessEvent` 上。默认环境 processor 只填缺失维度，保留用户字段和显式 `null`。自动环境信息属于 client，不写共享 isolation scope，以免初始化、路由或关闭串改其它业务上下文。
 
-SessionCapture 使用 hint 中的 Symbol 和 client 自有的事件 WeakMap 关联采集时引用；`postprocessEvent` 为 processors／normalization 的产物登记关联，`beforeSend` 返回替换对象时再次登记。`postprocessEvent` 本身是 void hook，不能用返回值替换事件。关联不向遥测 payload 增加 owner 字段，也不维护按 event ID 增长的索引。采集时没有 Session 也是有效结果，不能回落到处理完成时新建的会话。原 isolation scope 的身份与 `lastEventId()` 等 Core 副作用继续保留。
+每次 SDK 捕获都克隆 current scope。client 通过 WeakMap 将这份 scope 关联到采集时的 Session，`null` 明确表示当时没有会话。Core 在过滤后将原捕获 scope 交给 `_updateSessions`，即使异步 `beforeSend` 替换或复用事件对象也能确定归属。绕过 SDK 捕获入口时沿用 Core 的 current／isolation 查找。原 isolation scope 仍接收 `lastEventId()` 等副作用。
 
 SDK 的操作快照通过 Core 公开的 scope processing metadata 保存明确的会话选择，包括空引用；嵌套 `withScope()` 的克隆仍保留该选择。普通业务 scope 未携带 SDK 归属时继续使用 Core 的 current／isolation 查找次序。长期 producer 和 Performance mark 显式更新当前策略，不能继承外层旧操作的捕获意图；内部 metadata 不进入最终 envelope。
 
@@ -328,11 +326,11 @@ SDK 自请求通过 [requestMarker.ts](src/transports/requestMarker.ts)识别，
 
 ## 7. Core 的受控接缝与演进条件
 
-优先使用 Core 公开扩展点；以下依赖集中登记，不能据此承诺兼容任意 Core 版本。当前保留两处 protected 方法适配、一项 protected 状态配置和一个内部过滤入口：
+优先使用 Core 公开扩展点；以下依赖集中登记，不能据此承诺兼容任意 Core 版本。当前保留三处 protected 方法适配、一项 protected 状态配置和一个内部过滤入口：
 
 | 接缝                                    | 为什么保留                                                                                                                                  | 回归与移除条件                                                                                                                                                                               |
 | --------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `MiniappClient._updateSessionFromEvent` | 只选择采集时 Session 后委托 `super`。公开 API 无法表达“采集时为空，不能回落到后来 Session”，不复制 Core 错误状态算法                        | [client-capture](test/client-capture.realcore.test.ts)、[session](test/session.test.ts)：异步替换／重入／并发与空 Session；Core 提供等价采集时关联接口后移除                                 |
+| `MiniappClient._updateSessions` 和 `_canErrorChangeSessions` | 用采集时的会话决定是否更新，空快照阻止新会话触发未采样事件的过滤。状态变更交给 Core 的 `_updateSessionFromEvent` | [client-capture](test/client-capture.realcore.test.ts)、[session](test/session.test.ts) 覆盖异步替换、并发、采样和空会话。Core 提供等价的采集时关联后移除 |
 | `MiniappClient._isClientDoneProcessing` | 在有限 Core tick 之间检查 dispose，取消无期限 processing 等待；单独 `Promise.race` 无法取消 Core timer，反复调用公开 flush 会重复业务 hooks | [client-lifecycle](test/client-lifecycle.realcore.test.ts)：永不完成 processor、无期限 flush／close、timer 与预算；Core 提供可取消等待后移除                                                 |
 | `_unhandledSessionStatus = 'unhandled'` | JS 未处理异常不能作为宿主进程崩溃证据                                                                                                       | [session.realcore](test/session.realcore.test.ts)：错误状态与单次终态；Core 有等价公开宿主配置后替换                                                                                         |
 | `coreCompat.filterKeyValueData`         | 唯一生产入口重导出 `_INTERNAL_filterKeyValueData`，过滤算法与 Core 保持一致，不复制内置敏感名单或放行 fallback                              | [data-collection](test/data-collection.test.ts)、[page-data-collection](test/page-data-collection.realcore.test.ts)：键值／URL／JSON／form 和最终 payload；公开过滤 API 可表达同等契约后迁移 |

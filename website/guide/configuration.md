@@ -27,6 +27,8 @@
 | `tracesSampleRate` | `number` | 未设 | 性能采样率。API 请求有父级时记为子 span，无父级时默认记为独立 segment span |
 | `tracesSampler` | `function` | — | 动态采样回调，按页面 / 场景返回采样率。**设置后 `tracesSampleRate` 被忽略**（优先级更高） |
 
+`sampleRate` 控制错误事件的发送比例。即使设为 `0`，仍可能影响当前 Session 的错误也会经过过滤和 `beforeSend`，通过后计入该会话。采集时没有会话的错误不会计入后来启动的会话。
+
 ```js
 tracesSampler: ({ attributes, inheritOrSampleWith }) => {
   const route = typeof attributes.route === 'string' ? attributes.route : '';
@@ -111,6 +113,8 @@ Sentry.logger.info('checkout completed', { orderId: 'order_123' });
 | --- | --- | --- | --- |
 | `beforeSendLog` | `(log) => log \| null` | — | 修改或丢弃独立业务日志 |
 | `beforeSendMetric` | `(metric) => metric \| null` | — | 修改或丢弃业务指标 |
+
+两个钩子都能读取已合并的作用域属性。日志或指标自身的同名属性优先。需要在上报前移除敏感属性时，可以在对应钩子里删除它。
 
 ## Client reports
 
