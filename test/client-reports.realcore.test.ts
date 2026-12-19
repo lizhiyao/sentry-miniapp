@@ -166,6 +166,7 @@ describe('client reports 的真实 core flush 与隐私契约', () => {
   it('close 排报告一次，报告钩子和关闭后的计数均不再发网', async () => {
     const client = start();
     client.on('beforeEnvelope', () => client.recordDroppedEvent('network_error', 'error'));
+    client.on('afterEnvelope', () => client.recordDroppedEvent('network_error', 'error'));
     client.recordDroppedEvent('sample_rate', 'error');
     const closed = client.close();
     await vi.advanceTimersByTimeAsync(1);
@@ -178,6 +179,45 @@ describe('client reports 的真实 core flush 与隐私契约', () => {
     expect(beforeEnvelope).not.toHaveBeenCalled();
     expect(reports()).toHaveLength(1);
   });
+
+  it('报告的 afterEnvelope 不污染仍在处理的事件产生的补报', async () => {
+    let release!: (value: null) => void;
+    const pending = new Promise<null>((resolve) => {
+      release = resolve;
+    });
+    const client = start({ beforeSend: () => pending });
+    const after = vi.fn(() => client.recordDroppedEvent('network_error', 'error'));
+    client.on('afterEnvelope', after);
+    client.captureMessage('pending');
+    client.recordDroppedEvent('sample_rate', 'error');
+    const closing = client.close();
+    await vi.advanceTimersByTimeAsync(0);
+    expect(after).toHaveBeenCalledOnce();
+    release(null);
+    await vi.advanceTimersByTimeAsync(1);
+    expect(await closing).toBe(true);
+    expect(reports().map((report) => report.discarded_events)).toEqual([
+      [{ reason: 'sample_rate', category: 'error', quantity: 1 }],
+      [{ reason: 'before_send', category: 'error', quantity: 1 }],
+    ]);
+  });
+
+  it('补报的 beforeEnvelope 抛错时仍完成关闭且不产生未处理的拒绝', async () => {
+    const client = start({ beforeSend: () => Promise.resolve(null) });
+    const rejectReport = vi.fn(() => {
+      throw new Error('client report hook failed');
+    });
+    client.on('beforeEnvelope', rejectReport);
+    client.captureMessage('pending');
+    const closing = client.close();
+    // 使用真实 Core 的异步 sendEnvelope，未处理的拒绝会使 Vitest 失败。
+    await vi.advanceTimersByTimeAsync(1);
+    expect(await closing).toBe(true);
+    expect(rejectReport).toHaveBeenCalledOnce();
+    expect(envelopes).toEqual([]);
+    expect(client.getOptions().enabled).toBe(false);
+  });
+
   it('原生拒绝入口复用过滤、回调和采样顺序，最终报告与 Session 状态一致', async () => {
     const modes = [
       'pass',

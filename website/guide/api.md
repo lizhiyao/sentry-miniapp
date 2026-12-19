@@ -144,8 +144,8 @@ const result = await Sentry.startSpan(
 
 | API | 用途 |
 |-----|------|
-| `setConsent(true)` | 放行发送并补发同意前缓冲 |
-| `setConsent(false)` | 重新阻止 Sentry 网络请求，后续事件进入缓冲 |
+| `setConsent(true)` | 放行发送并补发同意前缓冲，开始关闭后不再接受授权 |
+| `setConsent(false)` | 阻止新的 Sentry 网络请求，关闭过程中仍可撤回同意 |
 | `getConsent()` | 读取当前同意状态 |
 | `getDiagnostics()` | 获取脱敏后的平台、配置、集成、transport 与 warning 摘要 |
 

@@ -230,6 +230,14 @@ export class MiniappClient extends Client<MiniappClientOptions> {
         : undefined;
     const wasInBeforeSend = sessionSend?.inBeforeSend;
     if (sessionSend) sessionSend.inBeforeSend = true;
+    // Core 在等待 transport 后触发 afterEnvelope。只在报告钩子内防重入，
+    // 等待网络期间仍要记录其他事件被异步过滤的计数。
+    const enteringReportHook =
+      hook === 'afterEnvelope' &&
+      this._lifetime.state === 'closing' &&
+      !this._sendingClientReport &&
+      envelopeContainsItemType(args[0] as Envelope, ['client_report']);
+    if (enteringReportHook) this._sendingClientReport = true;
     this._hookDepth++;
     try {
       withTelemetryCritical(() =>
@@ -237,6 +245,7 @@ export class MiniappClient extends Client<MiniappClientOptions> {
       );
     } finally {
       if (sessionSend) sessionSend.inBeforeSend = !!wasInBeforeSend;
+      if (enteringReportHook) this._sendingClientReport = false;
       this._hookDepth--;
       if (this._hookDepth === 0 && this._finishPending && !this._finishing) this._finishClosed();
     }
@@ -668,7 +677,9 @@ export class MiniappClient extends Client<MiniappClientOptions> {
   }
 
   public setConsent(granted: boolean): void {
-    if (this._lifetime.state !== 'open' || !this._consent.config.required) return;
+    if (!this._consent.config.required || this._lifetime.state === 'closed') return;
+    // 关闭时仍可能有在途请求和待发报告，允许撤回但不再重新放行。
+    if (granted && this._lifetime.state === 'closing') return;
     const changed = this._consent.isGranted() !== granted;
     this._consent.setGranted(granted);
     for (const producer of changed ? [...this._automaticProducers] : []) {
@@ -796,12 +807,12 @@ export class MiniappClient extends Client<MiniappClientOptions> {
     this._clientReportOutcomes = new Map();
     this._sendingClientReport = true;
     try {
-      void this.sendEnvelope(
-        createClientReportEnvelope(
-          outcomes,
-          this.getOptions().tunnel ? dsnToString(dsn) : undefined,
-        ),
+      const envelope = createClientReportEnvelope(
+        outcomes,
+        this.getOptions().tunnel ? dsnToString(dsn) : undefined,
       );
+      // Core 在 transport 的 try/catch 之前执行 beforeEnvelope。报告失败不再递归上报。
+      void Promise.resolve(this.sendEnvelope(envelope)).catch(() => {});
     } finally {
       this._sendingClientReport = false;
     }

@@ -194,6 +194,45 @@ describe('client consent 归属（真实 core）', () => {
     expect(JSON.stringify(getDiagnostics())).not.toContain('memory-only');
   });
 
+  it.each(['processing', 'beforeEnvelope', 'inFlight'] as const)(
+    'close 期间在 %s 撤回授权仍能阻止补报、取消请求且不能重新授权',
+    async (stage) => {
+      const abort = vi.fn();
+      request.mockReturnValue({ abort });
+      const owner = init({
+        dsn: 'https://first@example.com/1',
+        requireConsent: true,
+        defaultIntegrations: false,
+        beforeSend: () => Promise.resolve(null),
+      })!;
+      clients.push(owner);
+      setConsent(true);
+      await vi.advanceTimersByTimeAsync(1);
+      expect(getConsent()).toBe(true);
+      const revoke = () => {
+        setConsent(false);
+        setConsent(true);
+      };
+      const onReport = vi.fn(() => {
+        if (stage === 'beforeEnvelope') revoke();
+      });
+      owner.on('beforeEnvelope', (envelope) => {
+        if (envelope[1][0]?.[0].type === 'client_report') onReport();
+      });
+      owner.captureMessage('pending');
+      if (stage === 'inFlight') owner.recordDroppedEvent('sample_rate', 'error');
+      const closing = owner.close(100);
+      if (stage !== 'beforeEnvelope') revoke();
+      // 在 dispose 清理网络资源前验证撤回操作本身已触发取消。
+      expect(abort).toHaveBeenCalledTimes(stage === 'inFlight' ? 1 : 0);
+      await vi.advanceTimersByTimeAsync(100);
+      expect(await closing).toBe(true);
+      expect(request).toHaveBeenCalledTimes(stage === 'inFlight' ? 1 : 0);
+      expect(onReport).toHaveBeenCalledTimes(stage === 'processing' ? 0 : 1);
+      expect(owner.getConsent()).toBe(false);
+    },
+  );
+
   it('撤回取消在途并拒绝排队；重授后两事件重放成功，但报告仍记录两次发送失败', async () => {
     const abort = vi.fn(() => request.mock.calls[0]![0].fail({ errMsg: 'aborted' }));
     request.mockReturnValue({ abort });

@@ -339,7 +339,9 @@ SDK 自请求通过 [requestMarker.ts](src/transports/requestMarker.ts)识别，
 
 UTF-8 编码与字节预算共用 `coreCompat` 的标量转换，TextEncoder 不可用时通过 Core 公开 singleton 注册编码回退；不修改 Core 私有队列或 hooks。client reports 使用 SDK 自有 Map 和公开 recorder／envelope 入口，不读写 `_outcomes` 或调用 `_flushOutcomes`。
 
-普通 `flush()` 在 Core 排出日志等缓冲后同步发送已有统计，发送前交换批次，之后产生的计数留给下一次调用。显式 `close()` 保留这次发送，避免等待超时连已有统计也无法提交。在途处理完成后，SDK 在同一次 Core flush 排空 transport 之前尝试补交新增统计。报告发送钩子同步产生的丢弃不触发关闭补报。已被替换的实例不补报，授权、关闭预算和 dispose 门禁仍然生效。
+普通 `flush()` 在 Core 排出日志等缓冲后同步发送已有统计，发送前交换批次，之后产生的计数留给下一次调用。显式 `close()` 保留这次发送，避免等待超时连已有统计也无法提交。在途处理完成后，SDK 在同一次 Core flush 排空 transport 之前尝试补交新增统计。此后到达的 HTTP 失败可能赶不上本次补报。已被替换的实例不补报。关闭期间仍接受撤回同意，阻止新请求并尝试取消在途请求，但不接受重新授权。
+
+关闭时，报告发送及其 `afterEnvelope` 回调各自只在同步执行期间防止重入。两者之间的网络等待不阻止记录其他事件的丢弃。Core 在进入 transport 异常处理前调用 `beforeEnvelope`，因此 SDK 单独处理报告发送 Promise 的拒绝，避免钩子异常成为未处理的拒绝。
 
 公开入口仍有需要验证的协议假设：`encodePolyfill` singleton 键、`_sentryDebugIds`／`_debugIds` 全局 map，以及 `getDefaultCurrentScope()` 对默认持久根的身份语义。升级时须同时检查缺编码器的线上字节、最终 `debug_meta` 和同步／异步临时 scope 的初始化回归，不能只登记 protected 方法。
 
