@@ -41,7 +41,7 @@ Automatic collection depends on host capabilities. React / Vue component errors 
 
 > This README and the current docs site cover the **stable 2.x release**. Before upgrading an existing 1.x project, or if your self-hosted deployment cannot be upgraded, read the [version selection and migration guide](https://sentry-miniapp.pages.dev/guide/migration-2.0#version-choice) (Chinese).
 
-Privacy-policy cache invalidation, `cachePrivacyVersion`, and initialization retries after the host becomes available require **2.3.1 or later**. Existing 2.3.x projects should review the [cache migration and upgrade steps](https://sentry-miniapp.pages.dev/guide/migration-2.0#upgrade-2-3-1) (Chinese).
+**Check cached data before upgrading to 2.3.2.** The SDK may send logs and metrics cached by 2.3.1 without running your redaction callbacks again. If those records may contain unwanted scope attributes, set `cachePrivacyVersion` to a new, stable value before the first initialization. This discards the entire previous SDK cache, including unrelated pending events. If the data still meets your policy, keep the existing value. See the [cache migration and upgrade steps](https://sentry-miniapp.pages.dev/guide/migration-2.0#upgrade-2-3-2) (Chinese).
 
 Use Sentry SaaS or **self-hosted Sentry 26.4.2 or higher**. Older self-hosted deployments are outside the supported range for 2.x; receiving errors alone does not establish support for other monitoring features.
 

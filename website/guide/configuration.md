@@ -114,7 +114,7 @@ Sentry.logger.info('checkout completed', { orderId: 'order_123' });
 | `beforeSendLog` | `(log) => log \| null` | — | 修改或丢弃独立业务日志 |
 | `beforeSendMetric` | `(metric) => metric \| null` | — | 修改或丢弃业务指标 |
 
-两个钩子都能读取已合并的作用域属性。日志或指标自身的同名属性优先。需要在上报前移除敏感属性时，可以在对应钩子里删除它。
+从 2.3.2 起，两个钩子都能读取已合并的作用域属性。日志或指标自身的同名属性优先。需要在上报前移除敏感属性时，可以在对应钩子里删除它。回调只处理新数据，升级时请先[检查旧缓存是否适合补发](/guide/migration-2.0#upgrade-2-3-2)。
 
 ## Client reports
 
