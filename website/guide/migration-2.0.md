@@ -164,7 +164,7 @@ Sentry.logger.info('checkout completed', { channel: 'miniapp' });
 Sentry.metrics.count('checkout.completed', 1);
 ```
 
-client reports 默认开启；需要关闭时显式设 `sendClientReports: false`。报告通过同一通道发送，未同意或没有 DSN 时保留丢弃计数，报告失败不会写入离线缓存。`flush()` 后异步产生的丢弃计数留待下一次 `flush()`。
+client reports 默认开启；需要关闭时显式设 `sendClientReports: false`。报告通过同一通道发送，未同意或没有 DSN 时保留丢弃计数，报告失败不会写入离线缓存。普通 `flush()` 后异步产生的丢弃计数留待下一轮。显式关闭时的补发条件见 [Client reports](/guide/configuration#client-reports)。
 
 ### 隐私配置 {#data-collection-migration}
 

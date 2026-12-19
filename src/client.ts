@@ -197,6 +197,7 @@ export class MiniappClient extends Client<MiniappClientOptions> {
   private readonly _discardLateLogMetrics: () => void;
   // core 构造 transport 时即可调用 recorder；懒初始化且不在 super 返回后覆盖早期计数。
   declare private _clientReportOutcomes: Map<string, Outcome> | undefined;
+  private _sendingClientReport = false;
   private readonly _pendingOperationStops: Set<() => void>;
   private _closePromise: Promise<boolean> | undefined;
   private _retirementTimer: ReturnType<typeof setTimeout> | undefined;
@@ -768,6 +769,8 @@ export class MiniappClient extends Client<MiniappClientOptions> {
     count = 1,
   ): void {
     if (!this.getOptions().sendClientReports || this._lifetime?.state === 'closed') return;
+    // 普通 flush 的报告钩子可以为下一轮记账。关闭时不能让报告同步产生自己的补报。
+    if (this._sendingClientReport && this._lifetime.state === 'closing') return;
     const key = `${reason}:${category}`;
     const outcomes = (this._clientReportOutcomes ??= new Map());
     const previous = outcomes.get(key);
@@ -782,6 +785,7 @@ export class MiniappClient extends Client<MiniappClientOptions> {
     const dsn = this.getDsn();
     if (
       !dsn ||
+      this._sendingClientReport ||
       !this.getOptions().sendClientReports ||
       !this._consent.isGranted() ||
       !this._lifetime.canSend() ||
@@ -789,18 +793,30 @@ export class MiniappClient extends Client<MiniappClientOptions> {
     )
       return;
     const outcomes = [...this._clientReportOutcomes.values()];
-    // 发送 hook 的新 drop 属于下一批；失败报告仍由现有 transport 策略处理。
     this._clientReportOutcomes = new Map();
-    void this.sendEnvelope(
-      createClientReportEnvelope(outcomes, this.getOptions().tunnel ? dsnToString(dsn) : undefined),
-    );
+    this._sendingClientReport = true;
+    try {
+      void this.sendEnvelope(
+        createClientReportEnvelope(
+          outcomes,
+          this.getOptions().tunnel ? dsnToString(dsn) : undefined,
+        ),
+      );
+    } finally {
+      this._sendingClientReport = false;
+    }
   }
 
   /** 原生无期限 processing poll 在 dispose 后仍会循环；每个 core tick 间检查宿主终态。 */
   protected override async _isClientDoneProcessing(timeout?: number): Promise<boolean> {
+    const closing = this._lifetime.state === 'closing';
     let ticked = 0;
     while ((!timeout || ticked < timeout) && this._lifetime.state !== 'closed') {
-      if (await super._isClientDoneProcessing(1)) return true;
+      if (await super._isClientDoneProcessing(1)) {
+        // 显式关闭没有下一次 flush。在 Core 排空 transport 前补交异步过滤产生的计数。
+        if (closing && this._lifetime.closingReason === 'client_closed') this._sendClientReport();
+        return true;
+      }
       ticked++;
     }
     return false;
