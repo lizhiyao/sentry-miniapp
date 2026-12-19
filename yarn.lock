@@ -1762,14 +1762,7 @@ __metadata:
   languageName: node
   linkType: hard
 
-"@rrweb/types@npm:2.3.1":
-  version: 2.3.1
-  resolution: "@rrweb/types@npm:2.3.1"
-  checksum: 10c0/655df2b6249689005478c921052c0b9ac6e8a274f9c3153187ff73bc313313d30761429231919efe5bd559bf088d7d07209f412a5f855aa7e6a990aae9d9fa53
-  languageName: node
-  linkType: hard
-
-"@rrweb/types@npm:^2.4.0":
+"@rrweb/types@npm:2.4.0, @rrweb/types@npm:^2.4.0":
   version: 2.4.0
   resolution: "@rrweb/types@npm:2.4.0"
   checksum: 10c0/18ef6c90c67e0922f9353d2618e8b8bb974e831979033a1b9ded990ae6bd55658ffb1ef5daa2c7ba1174ebcdbb2dfff057add9002dad314609bce17c12dd9312
@@ -6327,7 +6320,7 @@ __metadata:
     "@jridgewell/trace-mapping": "npm:0.3.31"
     "@publint/pack": "npm:^0.1.7"
     "@rrweb/replay": "npm:2.4.0"
-    "@rrweb/types": "npm:2.3.1"
+    "@rrweb/types": "npm:2.4.0"
     "@sentry/core": "npm:11.23.0"
     "@types/jsdom": "npm:^27"
     "@types/node": "npm:^20.19.11"
