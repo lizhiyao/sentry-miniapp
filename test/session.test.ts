@@ -305,6 +305,7 @@ describe('Session owner 与前台 episode', () => {
     expect(getIsolationScope().getSession()).toBeUndefined();
     expect(sessions()).toHaveLength(0);
     stopFailure();
+    // hook 抛错时 sendSession 未走完，core 不会把该 session 计入终态去重；移除 hook 后重发仍送达。
     owner.captureSession(failedSession!);
     expect(sessions().map(({ status, init }) => ({ status, init }))).toEqual([
       { status: 'exited', init: true },
@@ -381,11 +382,13 @@ describe('Session owner 与前台 episode', () => {
           expect(getIsolationScope().getSession()).toBeUndefined();
           continue;
         }
+        // Core 11.30 起终态 session 只发送一次：envelope/transport 阶段的重入在首次发送内
+        // 把 session 改成终态，待合并的第二次捕获被 core 的终态去重静默丢弃，终态更新不再送达。
         expect(
           first.map(({ status }) => status),
           `${phase}/${action}`,
-        ).toEqual(phase === 'session' ? ['exited'] : ['ok', 'exited']);
-        expect(first.map(({ init }) => init)).toEqual(phase === 'session' ? [true] : [true, false]);
+        ).toEqual(phase === 'session' ? ['exited'] : ['ok']);
+        expect(first.map(({ init }) => init)).toEqual(phase === 'session' ? [true] : [true]);
         if (action === 'close') {
           expect(flushed.at(-1)?.filter(({ sid }) => sid === firstSid)).toEqual(first);
           expect(getIsolationScope().getSession()).toBeUndefined();
@@ -406,7 +409,7 @@ describe('Session owner 与前台 episode', () => {
     }
   });
   it.each(['envelope', 'transport'] as const)(
-    '%s 持续同步重入同一 Session 时有界，并允许之后的独立捕获',
+    '%s 持续同步重入同一 Session 时有界，终态只送达一次',
     (phase) => {
       const session = makeSession({ release: 'manual@2.0' });
       let attempts = 0;
@@ -439,15 +442,22 @@ describe('Session owner 与前台 episode', () => {
         if (phase === 'envelope') reenter();
       });
       expect(() => owner.captureSession(session)).not.toThrow();
-      expect(attempts).toBe(2);
+      // 重入有界：保险丝未触发，说明 SDK 的重入守卫仍阻止无限循环。
+      expect(attempts).toBe(1);
+      // Core 11.30 起终态 session 只发送一次：首次发送内的重入把 session 改成终态，
+      // 待合并的第二次捕获被 core 终态去重丢弃，只有初始 'ok' 快照送达。
       expect(sessions().map(({ status, init }) => ({ status, init }))).toEqual([
         { status: 'ok', init: true },
-        { status: 'exited', init: false },
       ]);
+      // 同一终态 session 的后续捕获仍被静默丢弃，不会重复计数。
       armed = false;
       owner.captureSession(session);
-      expect(sessions()).toHaveLength(3);
-      expect(sessions()[2]?.init).toBe(false);
+      expect(sessions()).toHaveLength(1);
+      // 新的独立 session 不受影响，仍可正常捕获。
+      const fresh = makeSession({ release: 'manual@2.0' });
+      owner.captureSession(fresh);
+      expect(sessions()).toHaveLength(2);
+      expect(sessions()[1]?.sid).toBe(fresh.sid);
     },
   );
 
