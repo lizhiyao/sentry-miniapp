@@ -861,14 +861,16 @@ async function runBoundaryScenario(pkg) {
             );
             assert.equal(sdk.getIsolationScope().getSession(), undefined);
           } else {
+            // Core 11.30 起终态 session 只发送一次：envelope/transport 阶段的重入在首次
+            // 发送内把 session 改成终态，待合并的第二次捕获被 core 终态去重静默丢弃。
             assert.deepEqual(
               first.map(({ status }) => status),
-              phase === 'session' ? ['exited'] : ['ok', 'exited'],
+              phase === 'session' ? ['exited'] : ['ok'],
               `${phase}/${action}`,
             );
             assert.deepEqual(
               first.map(({ init }) => init),
-              phase === 'session' ? [true] : [true, false],
+              phase === 'session' ? [true] : [true],
             );
             if (action === 'close') {
               assert.deepEqual(
@@ -959,9 +961,11 @@ async function runBoundaryScenario(pkg) {
           client.captureException(new Error(`native handled error with ${phase} hide`));
           assert.equal(await client.flush(1000), true);
           const updates = payloads('session').filter(({ sid }) => sid === currentSid);
+          // session 阶段 hide 在序列化前改终态，envelope 直接携带 'exited'；
+          // envelope 阶段 hide 在序列化后触发，待合并终态捕获被 core 终态去重丢弃。
           assert.deepEqual(
             updates.map(({ status }) => status),
-            phase === 'session' ? ['ok', 'exited'] : ['ok', 'ok', 'exited'],
+            phase === 'session' ? ['ok', 'exited'] : ['ok', 'ok'],
           );
           assert.equal(updates.filter(({ init }) => init).length, 1);
           assert.equal(updates.at(-1).errors, 1);

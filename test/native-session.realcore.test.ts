@@ -128,11 +128,17 @@ describe('原生 show/hide 与真实 core Session', () => {
           await vi.advanceTimersByTimeAsync(10);
           expect(await drained).toBe(true);
           const updates = sessions().filter((session) => session.sid === currentSid);
+          // session 阶段：hide 在序列化前把 session 改成终态，envelope 直接携带 'exited'。
+          // envelope 阶段：hide 在序列化后触发，待合并的终态捕获被 core 终态去重丢弃，
+          // 只有初始 'ok' 与错误更新 'ok' 送达，终态更新不再重复计数。
           expect(updates.map(({ status }) => status)).toEqual(
-            phase === 'session' ? ['ok', 'exited'] : ['ok', 'ok', 'exited'],
+            phase === 'session' ? ['ok', 'exited'] : ['ok', 'ok'],
           );
           expect(updates.filter(({ init }) => init)).toHaveLength(1);
-          expect(updates.at(-1)).toMatchObject({ errors: 1, status: 'exited' });
+          expect(updates.at(-1)).toMatchObject({
+            errors: 1,
+            status: phase === 'session' ? 'exited' : 'ok',
+          });
           expect(getIsolationScope().getSession()).toBeUndefined();
         } finally {
           armed = false;
