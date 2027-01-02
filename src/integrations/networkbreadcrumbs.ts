@@ -1,25 +1,12 @@
 import { getClientLifetime } from '../lifecycle';
-import { automaticSpanAttributes } from '../spanDimensions';
 import { OwnerToken } from '../owner';
 import {
   addBreadcrumb,
-  parseStringToURLObject,
-  getHttpSpanDetailsFromUrlObject,
-  getActiveSpan,
   getClient,
-  hasSpansEnabled,
   isSentryRequestUrl,
   matchesTracePropagationTargets,
-  SEMANTIC_ATTRIBUTE_EXCLUSIVE_TIME,
-  SEMANTIC_ATTRIBUTE_SENTRY_ORIGIN,
-  SPAN_STATUS_OK,
-  SPAN_STATUS_ERROR,
-  getTraceData,
-  setHttpStatus,
-  spanIsIgnored,
-  startInactiveSpan,
 } from '@sentry/core';
-import type { Client, Integration, Span } from '@sentry/core';
+import type { Client, Integration } from '@sentry/core';
 import { collectBody, collectUrlParts, resolveMaxBodyBytes } from '../dataCollection';
 import type { MaxBodySizeOption } from '../dataCollection';
 import { sdk } from '../crossPlatform';
@@ -29,6 +16,155 @@ import {
   registerSubscriptionCleanup,
 } from '../instrumentation';
 import { isMarkedSentryRequest, isMarkedSentryRequestOptions } from '../transports/requestMarker';
+import {
+  finishRequestSpan,
+  getResponseStatusCode,
+  injectTraceHeaders,
+  isErrorStatusCode,
+  isSentryDsnRequestWithoutURL,
+  normalizeMethod,
+  normalizeUrl,
+  readBodyContentType,
+  snapshotRequestOptions,
+  startRequestSpan,
+  type RequestSpan,
+  type RequestSpanFinishOptions,
+} from '../tracing/request';
+
+interface RequestCallbackContext {
+  requestOptions: Record<PropertyKey, unknown>;
+  url: string;
+  startTime: number;
+  breadcrumbData: Record<string, any>;
+  traceResponseBody: boolean;
+  maxBodyBytes: number;
+  sensitiveKeys: string[];
+  shouldDenyBodyUrl: (url: string) => boolean;
+  owner: OwnerToken;
+  ensureActive: () => void;
+  observe: (callback: (ownerClient: Client) => void) => void;
+  finishSpanOnce: (finish: RequestSpanFinishOptions) => void;
+}
+
+function attachBodyToBreadcrumb(
+  breadcrumbData: Record<string, any>,
+  kind: 'request' | 'response',
+  payload: unknown,
+  headerContainer: Record<string, unknown>,
+  maxBodyBytes: number,
+  sensitiveKeys: string[],
+  ensureActive: () => void,
+): void {
+  try {
+    const collected = collectBody(
+      payload,
+      maxBodyBytes,
+      sensitiveKeys,
+      readBodyContentType(headerContainer, ensureActive),
+    );
+    if (collected.body !== undefined) breadcrumbData[`${kind}_body`] = collected.body;
+    if (collected.byteLength !== undefined)
+      breadcrumbData[`${kind}_body_size`] = collected.byteLength;
+  } catch (_error) {
+    breadcrumbData[`${kind}_body`] = `[Cannot serialize ${kind} body]`;
+  }
+}
+
+function wrapRequestCallbacks(ctx: RequestCallbackContext): void {
+  const {
+    requestOptions,
+    url,
+    startTime,
+    breadcrumbData,
+    traceResponseBody,
+    maxBodyBytes,
+    sensitiveKeys,
+    shouldDenyBodyUrl,
+    owner,
+    ensureActive,
+    observe,
+    finishSpanOnce,
+  } = ctx;
+  const originalSuccess = requestOptions['success'];
+  const originalFail = requestOptions['fail'];
+  const originalComplete = requestOptions['complete'];
+
+  requestOptions['success'] = function (this: any, ...args: any[]) {
+    observe(() => {
+      const res = args[0] || {};
+      const statusCode = getResponseStatusCode(res, ensureActive);
+      const duration = Date.now() - startTime;
+      breadcrumbData['status_code'] = statusCode;
+      breadcrumbData['duration'] = duration;
+      finishSpanOnce({
+        statusCode,
+        status: isErrorStatusCode(statusCode) ? 'error' : 'ok',
+        durationMs: duration,
+      });
+      if (!owner.isActive()) return;
+      if (traceResponseBody && !shouldDenyBodyUrl(url)) {
+        try {
+          const data = res.data;
+          ensureActive();
+          if (data) {
+            attachBodyToBreadcrumb(
+              breadcrumbData,
+              'response',
+              data,
+              res,
+              maxBodyBytes,
+              sensitiveKeys,
+              ensureActive,
+            );
+          }
+        } catch (_error) {
+          breadcrumbData['response_body'] = '[Cannot serialize response body]';
+        }
+      }
+      if (!owner.isActive()) return;
+      addBreadcrumb({
+        type: 'http',
+        category: 'xhr',
+        data: breadcrumbData,
+        level: isErrorStatusCode(statusCode) || duration > 3000 ? 'warning' : 'info',
+      });
+    });
+    if (typeof originalSuccess === 'function')
+      return Function.prototype.apply.call(originalSuccess, this, args);
+  };
+
+  requestOptions['fail'] = function (this: any, ...args: any[]) {
+    observe(() => {
+      const err = args[0] || {};
+      const duration = Date.now() - startTime;
+      const primaryMessage = err.errMsg;
+      ensureActive();
+      const errorMessage = primaryMessage || err.errorMessage || 'Network request failed';
+      ensureActive();
+      breadcrumbData['error'] = errorMessage;
+      breadcrumbData['duration'] = duration;
+      finishSpanOnce({ status: 'error', errorMessage, durationMs: duration });
+      if (!owner.isActive()) return;
+      addBreadcrumb({ type: 'http', category: 'xhr', data: breadcrumbData, level: 'error' });
+    });
+    if (typeof originalFail === 'function')
+      return Function.prototype.apply.call(originalFail, this, args);
+  };
+
+  requestOptions['complete'] = function (this: any, ...args: any[]) {
+    observe(() => {
+      const res = args[0] || {};
+      const statusCode = getResponseStatusCode(res, ensureActive);
+      finishSpanOnce({
+        statusCode,
+        status: isErrorStatusCode(statusCode) ? 'error' : 'ok',
+        durationMs: Date.now() - startTime,
+      });
+    });
+    if (typeof originalComplete === 'function')
+      return Function.prototype.apply.call(originalComplete, this, args);
+  };
+}
 
 /**
  * Network Breadcrumbs Integration.
@@ -37,10 +173,6 @@ import { isMarkedSentryRequest, isMarkedSentryRequestOptions } from '../transpor
  * Supports distributed tracing via sentry-trace/baggage and optional traceparent header injection.
  */
 export class NetworkBreadcrumbs implements Integration {
-  /**
-   * @inheritDoc
-   */
-
   /**
    * @inheritDoc
    */
@@ -226,25 +358,18 @@ export class NetworkBreadcrumbs implements Integration {
           (httpBodies === undefined || httpBodies.includes('outgoingResponse'));
 
         if (traceRequestBody && requestData && !shouldDenyBodyUrl(url)) {
-          try {
-            const collected = collectBody(
-              requestData,
-              maxBodyBytes,
-              sensitiveKeys,
-              readBodyContentType(requestOptions, ensureActive),
-            );
-            if (collected.body !== undefined) breadcrumbData['request_body'] = collected.body;
-            if (collected.byteLength !== undefined)
-              breadcrumbData['request_body_size'] = collected.byteLength;
-          } catch (_e) {
-            breadcrumbData['request_body'] = '[Cannot serialize request body]';
-          }
+          attachBodyToBreadcrumb(
+            breadcrumbData,
+            'request',
+            requestData,
+            requestOptions as Record<string, unknown>,
+            maxBodyBytes,
+            sensitiveKeys,
+            ensureActive,
+          );
         }
 
         ensureActive();
-        const originalSuccess = requestOptions['success'];
-        const originalFail = requestOptions['fail'];
-        const originalComplete = requestOptions['complete'];
 
         // 先完成可失败的观测读取，再创建 span；失败时宿主仍收到原 options。
         const owner = new OwnerToken(client);
@@ -307,82 +432,21 @@ export class NetworkBreadcrumbs implements Integration {
             owner.release();
           }
         };
-        requestOptions['success'] = function (this: any, ...args: any[]) {
-          observe(() => {
-            const res = args[0] || {};
-            const statusCode = getResponseStatusCode(res, ensureActive);
-            const duration = Date.now() - startTime;
-            breadcrumbData['status_code'] = statusCode;
-            breadcrumbData['duration'] = duration;
-            finishSpanOnce({
-              statusCode,
-              status: isErrorStatusCode(statusCode) ? 'error' : 'ok',
-              durationMs: duration,
-            });
-            if (!owner.isActive()) return;
-            if (traceResponseBody && !shouldDenyBodyUrl(url)) {
-              try {
-                const data = res.data;
-                ensureActive();
-                if (data) {
-                  const collected = collectBody(
-                    data,
-                    maxBodyBytes,
-                    sensitiveKeys,
-                    readBodyContentType(res, ensureActive),
-                  );
-                  if (collected.body !== undefined)
-                    breadcrumbData['response_body'] = collected.body;
-                  if (collected.byteLength !== undefined)
-                    breadcrumbData['response_body_size'] = collected.byteLength;
-                }
-              } catch (_error) {
-                breadcrumbData['response_body'] = '[Cannot serialize response body]';
-              }
-            }
-            if (!owner.isActive()) return;
-            addBreadcrumb({
-              type: 'http',
-              category: 'xhr',
-              data: breadcrumbData,
-              level: isErrorStatusCode(statusCode) || duration > 3000 ? 'warning' : 'info',
-            });
-          });
-          if (typeof originalSuccess === 'function')
-            return Function.prototype.apply.call(originalSuccess, this, args);
-        };
 
-        requestOptions['fail'] = function (this: any, ...args: any[]) {
-          observe(() => {
-            const err = args[0] || {};
-            const duration = Date.now() - startTime;
-            const primaryMessage = err.errMsg;
-            ensureActive();
-            const errorMessage = primaryMessage || err.errorMessage || 'Network request failed';
-            ensureActive();
-            breadcrumbData['error'] = errorMessage;
-            breadcrumbData['duration'] = duration;
-            finishSpanOnce({ status: 'error', errorMessage, durationMs: duration });
-            if (!owner.isActive()) return;
-            addBreadcrumb({ type: 'http', category: 'xhr', data: breadcrumbData, level: 'error' });
-          });
-          if (typeof originalFail === 'function')
-            return Function.prototype.apply.call(originalFail, this, args);
-        };
-
-        requestOptions['complete'] = function (this: any, ...args: any[]) {
-          observe(() => {
-            const res = args[0] || {};
-            const statusCode = getResponseStatusCode(res, ensureActive);
-            finishSpanOnce({
-              statusCode,
-              status: isErrorStatusCode(statusCode) ? 'error' : 'ok',
-              durationMs: Date.now() - startTime,
-            });
-          });
-          if (typeof originalComplete === 'function')
-            return Function.prototype.apply.call(originalComplete, this, args);
-        };
+        wrapRequestCallbacks({
+          requestOptions,
+          url,
+          startTime,
+          breadcrumbData,
+          traceResponseBody,
+          maxBodyBytes,
+          sensitiveKeys,
+          shouldDenyBodyUrl,
+          owner,
+          ensureActive,
+          observe,
+          finishSpanOnce,
+        });
 
         requestThrew = (error) =>
           observe(() =>
@@ -433,315 +497,6 @@ export class NetworkBreadcrumbs implements Integration {
    */
   private _shouldDenyBodyUrl(url: string): boolean {
     return this._denyUrls.some((pattern) => pattern.test(url));
-  }
-}
-
-const requestFields = ['url', 'method', 'data', 'header', 'headers', 'success', 'fail', 'complete'];
-
-/** 保留业务扩展字段，补齐宿主会读取的非枚举／继承字段，避免重复触发 getter。 */
-function snapshotRequestOptions(
-  options: Record<PropertyKey, unknown>,
-  ensureActive: () => void,
-): Record<PropertyKey, unknown> {
-  const snapshot: Record<PropertyKey, unknown> = {};
-  const keys =
-    typeof Reflect !== 'undefined' && typeof Reflect.ownKeys === 'function'
-      ? Reflect.ownKeys(options)
-      : [...Object.getOwnPropertyNames(options), ...Object.getOwnPropertySymbols(options)];
-  ensureActive();
-  for (const key of new Set<PropertyKey>([...keys, ...requestFields])) {
-    const descriptor = Object.getOwnPropertyDescriptor(options, key);
-    ensureActive();
-    if (!descriptor?.enumerable && !(typeof key === 'string' && requestFields.includes(key)))
-      continue;
-    const present = descriptor !== undefined || key in options;
-    ensureActive();
-    if (!present) continue;
-    const value = options[key];
-    ensureActive();
-    Object.defineProperty(snapshot, key, {
-      value,
-      enumerable: true,
-      configurable: true,
-      writable: true,
-    });
-  }
-  return snapshot;
-}
-
-type RequestSpanFinishOptions = {
-  status: 'ok' | 'error';
-  statusCode?: unknown;
-  errorMessage?: string;
-  durationMs: number;
-  collectionEndReason?: string;
-};
-
-type RequestSpan = {
-  span: Span;
-  standalone: boolean;
-};
-
-function startRequestSpan(
-  method: string,
-  collected: ReturnType<typeof collectUrlParts>,
-  enableStandaloneHttpSpans: boolean,
-  client: Client | undefined,
-): RequestSpan | null {
-  try {
-    if (!hasSpansEnabled()) return null;
-    const parentSpan = getActiveSpan();
-    if (!parentSpan && !enableStandaloneHttpSpans) return null;
-
-    const { url, name } = collected;
-    const serverAddress = extractHost(url);
-    const spanName = `${method} ${name}`;
-    const standalone = !parentSpan;
-    const [, urlAttributes] = getHttpSpanDetailsFromUrlObject(
-      parseStringToURLObject(url),
-      'client',
-      'auto.http.miniapp',
-      { method },
-      undefined,
-      client,
-    );
-    const span = startInactiveSpan({
-      name: spanName,
-      op: 'http.client',
-      parentSpan: parentSpan ?? null,
-      attributes: automaticSpanAttributes(client, {
-        ...urlAttributes,
-        [SEMANTIC_ATTRIBUTE_SENTRY_ORIGIN]: 'auto.http.miniapp',
-        // core 11 移除了数字 `kind`，OTEL SpanKind.CLIENT 改由 'sentry.kind' 属性表达。
-        'sentry.kind': 'client',
-        'http.request.method': method,
-        'url.full': url,
-        'server.address': serverAddress || undefined,
-      }),
-    });
-    return { span, standalone };
-  } catch (_e) {
-    return null;
-  }
-}
-
-function injectTraceHeaders(
-  options: any,
-  requestSpan: RequestSpan | null,
-  propagateTraceparent: boolean,
-): void {
-  try {
-    const header = {
-      ...(isRecord(options.headers) ? options.headers : {}),
-      ...(isRecord(options.header) ? options.header : {}),
-    };
-    // 调用方已有 trace 标识时整组传播由其管理，不能混入本地 span 的另一条 trace。
-    if (hasHeader(header, 'sentry-trace') || hasHeader(header, 'traceparent')) return;
-
-    let span = requestSpan?.span;
-    // 忽略本地 HTTP 子 span 不应把已采样的父 trace 改为未采样；与 Core fetch / Browser XHR 一致。
-    // 无父的 ignored segment 仍使用自身明确的未采样决策。
-    if (span && spanIsIgnored(span) && getActiveSpan()) span = undefined;
-    const traceData = getTraceData(
-      span
-        ? propagateTraceparent
-          ? { span, propagateTraceparent: true }
-          : { span }
-        : propagateTraceparent
-          ? { propagateTraceparent: true }
-          : {},
-    );
-    const sentryTrace = traceData['sentry-trace'];
-    if (!sentryTrace) return;
-
-    header['sentry-trace'] = sentryTrace;
-
-    if (traceData.baggage) {
-      const baggageKey = findHeaderKey(header, 'baggage') || 'baggage';
-      header[baggageKey] = mergeBaggageHeader(header[baggageKey], traceData.baggage);
-    }
-
-    if (propagateTraceparent && traceData.traceparent) {
-      header['traceparent'] = traceData.traceparent;
-    }
-
-    // 支持微信用 header、支付宝用 headers
-    options.header = header;
-    options.headers = header;
-  } catch (_e) {
-    // 追踪头注入失败不影响请求
-  }
-}
-
-function finishRequestSpan(
-  requestSpan: RequestSpan | null,
-  options: RequestSpanFinishOptions,
-): void {
-  if (!requestSpan) return;
-
-  try {
-    const { span, standalone } = requestSpan;
-    const statusCode = normalizeStatusCode(options.statusCode);
-    if (statusCode !== undefined) {
-      setHttpStatus(span, statusCode);
-    } else {
-      span.setStatus({
-        code: options.status === 'error' ? SPAN_STATUS_ERROR : SPAN_STATUS_OK,
-        message: options.status === 'error' ? options.errorMessage || 'error' : 'ok',
-      });
-    }
-    if (options.collectionEndReason) {
-      span.setAttribute('miniapp.collection_end_reason', options.collectionEndReason);
-    }
-    if (options.errorMessage) {
-      span.setAttribute('error.message', options.errorMessage);
-    }
-    if (standalone) {
-      span.setAttribute(SEMANTIC_ATTRIBUTE_EXCLUSIVE_TIME, Math.max(0, options.durationMs));
-    }
-    span.end();
-  } catch (_e) {
-    // ignore
-  }
-}
-
-function normalizeUrl(url: unknown): string {
-  if (typeof url === 'string') {
-    return url;
-  }
-
-  if (url === undefined || url === null) {
-    return '';
-  }
-
-  return String(url);
-}
-
-/**
- * `@sentry/core` 的自请求识别依赖全局 `URL`。部分小游戏运行时没有完整实现该 API，且外层请求库
- * 可能通过浅拷贝丢失 transport 的对象身份标记，因此这里用同一组 DSN 约束做无 `URL` 回退。
- * 同时要求匹配 DSN 主机和 `sentry_key` 查询参数，不能仅按域名过滤业务请求。
- */
-function isSentryDsnRequestWithoutURL(url: string, client: Client | undefined): boolean {
-  const dsnHost = client?.getDsn()?.host.toLowerCase();
-  if (!dsnHost || !hasSentryKeyQueryParameter(url)) return false;
-
-  const requestHost = extractHost(url).toLowerCase();
-  return requestHost === dsnHost || requestHost.endsWith(`.${dsnHost}`);
-}
-
-function hasSentryKeyQueryParameter(url: string): boolean {
-  const queryStart = url.indexOf('?');
-  if (queryStart === -1) return false;
-
-  const fragmentStart = url.indexOf('#');
-  if (fragmentStart !== -1 && fragmentStart < queryStart) return false;
-
-  const search = url.slice(queryStart, fragmentStart === -1 ? undefined : fragmentStart);
-  return /(^|[?&])sentry_key=/.test(search);
-}
-
-function normalizeMethod(method: unknown): string {
-  return typeof method === 'string' && method.trim() !== '' ? method.toUpperCase() : 'GET';
-}
-
-function getResponseStatusCode(response: any, ensureActive: () => void): unknown {
-  if (!response || typeof response !== 'object') {
-    return undefined;
-  }
-
-  const statusCode = response.statusCode;
-  ensureActive();
-  if (statusCode !== undefined && statusCode !== null) return statusCode;
-  const status = response.status;
-  ensureActive();
-  return status;
-}
-
-function isErrorStatusCode(statusCode: unknown): boolean {
-  const normalizedStatusCode = normalizeStatusCode(statusCode);
-  return normalizedStatusCode !== undefined && normalizedStatusCode >= 400;
-}
-
-function isRecord(value: unknown): value is Record<string, any> {
-  return typeof value === 'object' && value !== null && !Array.isArray(value);
-}
-
-function hasHeader(header: Record<string, any>, name: string): boolean {
-  return findHeaderKey(header, name) !== undefined;
-}
-
-function findHeaderKey(header: Record<string, any>, name: string): string | undefined {
-  const normalizedName = name.toLowerCase();
-  return Object.keys(header).find((key) => key.toLowerCase() === normalizedName);
-}
-
-/** 只用于识别正文格式，不把请求/响应 headers 写入遥测。 */
-function bodyContentType(headers: unknown): string | undefined {
-  if (!isRecord(headers)) return undefined;
-  const key = findHeaderKey(headers, 'content-type');
-  const value: unknown = key === undefined ? undefined : headers[key];
-  return typeof value === 'string' ? value : undefined;
-}
-
-function readBodyContentType(
-  options: Record<string, unknown>,
-  ensureActive: () => void,
-): string | undefined {
-  for (const key of ['header', 'headers']) {
-    const headers = options[key];
-    ensureActive();
-    const contentType = bodyContentType(headers);
-    ensureActive();
-    if (contentType !== undefined) return contentType;
-  }
-  return undefined;
-}
-
-function mergeBaggageHeader(existingBaggage: unknown, sentryBaggage: string): string {
-  const existing =
-    typeof existingBaggage === 'string'
-      ? existingBaggage
-      : Array.isArray(existingBaggage)
-        ? existingBaggage.filter((item) => typeof item === 'string').join(',')
-        : '';
-
-  if (!existing) {
-    return sentryBaggage;
-  }
-
-  const hasSentryBaggage = existing.split(',').some((item) => item.trim().startsWith('sentry-'));
-
-  return hasSentryBaggage ? existing : `${existing},${sentryBaggage}`;
-}
-
-function normalizeStatusCode(statusCode: unknown): number | undefined {
-  if (typeof statusCode === 'number' && Number.isFinite(statusCode)) {
-    return statusCode;
-  }
-
-  if (typeof statusCode === 'string' && statusCode.trim() !== '') {
-    const parsed = Number(statusCode);
-    if (Number.isFinite(parsed)) return parsed;
-  }
-
-  return undefined;
-}
-
-function extractHost(url: string): string {
-  try {
-    const authorityMatch = url.match(/^https?:\/\/([^/?#\n]+)/i);
-    if (!authorityMatch || !authorityMatch[1]) return '';
-
-    const authority = authorityMatch[1].slice(authorityMatch[1].lastIndexOf('@') + 1);
-    if (authority.startsWith('[')) {
-      const closingBracket = authority.indexOf(']');
-      return closingBracket === -1 ? '' : authority.slice(0, closingBracket + 1);
-    }
-
-    return authority.split(':', 1)[0] || '';
-  } catch (_e) {
-    return '';
   }
 }
 

@@ -62,15 +62,15 @@ flowchart TD
 | -------------------- | ------------------------------------------------------------------------------------------------------------------------------------------- |
 | 公共契约与初始化     | [index.ts](src/index.ts)、[sdk.ts](src/sdk.ts)、[types.ts](src/types.ts)：Core API 重导出、factories、选项和 runtime 装配                   |
 | 启动兼容             | [polyfills-bootstrap.ts](src/polyfills-bootstrap.ts)：先于其它 SDK 静态依赖安装标准能力                                                     |
-| 宿主能力             | [crossPlatform.ts](src/crossPlatform.ts)：真实平台探测、API 与字段适配、小游戏识别                                                          |
+| 宿主能力             | [crossPlatform.ts](src/crossPlatform.ts)、[platform/](src/platform/)：真实平台探测、系统信息与性能管理器、小游戏识别                        |
 | Client 与生命周期    | [client.ts](src/client.ts)、[lifecycle.ts](src/lifecycle.ts)：Core client 扩展、采集／发送／存储门禁、关闭资源                              |
 | 操作和会话归属       | [owner.ts](src/owner.ts)、[sessionCapture.ts](src/sessionCapture.ts)：延迟操作 owner 与捕获时 Session 关联                                  |
 | 环境维度             | [clientState.ts](src/clientState.ts)、[spanDimensions.ts](src/spanDimensions.ts)：client 自有环境状态，经 Core hook／processor 填充         |
 | 共享观测             | [instrumentation.ts](src/instrumentation.ts)、[nativeEvents.ts](src/nativeEvents.ts)、[appLifecycle.ts](src/appLifecycle.ts)：全局函数包装、原生共享监听和前后台协调 |
-| 采集集成             | [integrations/](src/integrations/)：宿主异常、请求、页面、Session、网络状态和可选性能 producers                                             |
+| 采集集成与请求追踪   | [integrations/](src/integrations/)、[tracing/](src/tracing/)：宿主异常、请求、页面、Session、网络状态、可选性能 producers 与 HTTP span／trace 传播 |
 | 可选页面回放         | [replay/](src/replay/)：微信布局采样、隐私投影与分段；[Node 工具](scripts/replay-instrument.mjs)负责生成标记，不进入手机运行代码 |
 | 数据处理与 Core 接缝 | [dataCollection.ts](src/dataCollection.ts)、[coreCompat.ts](src/coreCompat.ts)：自动采集字段过滤、正文策略和公共编码回退                    |
-| 发送与离线存储       | [transports/](src/transports/)：宿主请求、同意门、Core offline 适配、typed records 和 envelope codec                                        |
+| 发送与离线存储       | [transports/](src/transports/)：宿主请求、托管 transport 装配、同意门、Core offline 适配、typed records 和 envelope codec                   |
 | 映射与诊断           | [stacktrace.ts](src/stacktrace.ts)、[debugIds.ts](src/debugIds.ts)、[diagnostics.ts](src/diagnostics.ts)：栈输入、Debug ID 桥接及可解释诊断 |
 
 ## 3. 初始化与集成装配

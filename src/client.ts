@@ -17,8 +17,6 @@ import {
   stackParserFromStackParserOptions,
 } from '@sentry/core';
 import type {
-  BaseTransportOptions,
-  OfflineStore,
   ClientOptions,
   DataCategory,
   EventDropReason,
@@ -29,30 +27,22 @@ import type {
   ParameterizedString,
   SeverityLevel,
   Session,
-  Transport,
 } from '@sentry/core';
 
 import { resolveMiniappPlatform } from './crossPlatform';
 import { subscribeMiniappLifecycle } from './appLifecycle';
 import { EnvironmentState, registerClientEnvironment } from './clientState';
+import { createManagedTransport, waitForTransport } from './transports/managed';
 import { ensureEnvelopeEncoding } from './coreCompat';
 import { resolveNonNegativeInteger } from './numericOptions';
 import { ClientLifetime, withTelemetryCritical, registerClientLifetime } from './lifecycle';
 import type { AppName } from './crossPlatform';
 import { ConsentController } from './consent';
 import type { MiniappOptions, SendFeedbackParams } from './types';
-import { createMiniappTransport, createMiniappOfflineStore } from './transports';
 import type { MiniappTransportOptions } from './transports';
-import { shutdownMiniappTransport, revokeMiniappTransport } from './transports/xhr';
-import {
-  createConsentAwareOfflineTransport,
-  getTransportRuntime,
-  type TransportRuntimeHandle,
-} from './transports/consent';
+import type { TransportRuntimeHandle } from './transports/consent';
 import type { MiniappOfflineStore, OfflineStoreDiagnostics } from './transports/offlineStore';
-import { offlineTargetId } from './transports/offlineRecords';
-import { cachePrivacyPolicy, snapshotPrivacyOptions } from './cachePrivacy';
-import type { MiniappOfflineStoreOptions } from './transports/offlineStore';
+import { snapshotPrivacyOptions } from './cachePrivacy';
 import { SDK_NAME, SDK_VERSION } from './version';
 import { syncDebugIdsToCoreGlobal } from './debugIds';
 import { miniappStackParser } from './stacktrace';
@@ -146,31 +136,59 @@ export function setConfiguredDefaultIntegrationsMode(
   clientDefaultIntegrationsModes.set(client, resolveDefaultIntegrationsMode(configured));
 }
 
-/** 等待闭包仅持有结算句柄与 lifetime；未完成的用户任务不会经 SDK 等待留住退休 client。 */
-function waitForTransport<T>(
-  pending: PromiseLike<T>,
-  stops: Set<() => void>,
+/** 统一为同步采集回调加上临界区保护与终态检查。 */
+function buildClientHooks(
+  options: MiniappOptions,
   lifetime: ClientLifetime,
-  stoppedResult: T,
-): Promise<T> {
-  return new Promise<T>((resolve, reject) => {
-    const stop = (): void => {
-      stops.delete(stop);
-      resolve(stoppedResult);
-    };
-    stops.add(stop);
-    void Promise.resolve(pending).then(
-      (result) => {
-        stops.delete(stop);
-        resolve(result);
-      },
-      (error) => {
-        stops.delete(stop);
-        reject(error);
-      },
-    );
-    if (lifetime.state === 'closed') stop();
-  });
+): Pick<
+  MiniappOptions,
+  | 'beforeSend'
+  | 'beforeSendLog'
+  | 'beforeSendMetric'
+  | 'beforeBreadcrumb'
+  | 'tracesSampler'
+  | 'beforeSendSpan'
+> {
+  const { tracesSampler, beforeSendSpan, beforeSend, beforeBreadcrumb } = options;
+  return {
+    beforeSend: (event, hint) => {
+      const result = beforeSend ? withTelemetryCritical(() => beforeSend(event, hint)) : event;
+      // 隔离复用的业务对象，避免 Core 在发送时改写原对象。
+      const copy = (processed: typeof event | null): typeof event | null =>
+        isPlainObject(processed) ? { ...processed } : processed;
+      return isThenable(result) ? resolvedSyncPromise(result).then(copy) : copy(result);
+    },
+    beforeSendLog: (log) => {
+      if (!lifetime.acceptsTelemetry()) return null;
+      const result = options.beforeSendLog
+        ? withTelemetryCritical(() => options.beforeSendLog!(log))
+        : log;
+      return lifetime.acceptsTelemetry() ? result : null;
+    },
+    beforeSendMetric: (metric) => {
+      if (!lifetime.acceptsTelemetry()) return null;
+      const result = options.beforeSendMetric
+        ? withTelemetryCritical(() => options.beforeSendMetric!(metric))
+        : metric;
+      return lifetime.acceptsTelemetry() ? result : null;
+    },
+    beforeBreadcrumb: (breadcrumb, hint) => {
+      if (!lifetime.acceptsTelemetry()) return null;
+      const result = beforeBreadcrumb
+        ? withTelemetryCritical(() => beforeBreadcrumb(breadcrumb, hint))
+        : breadcrumb;
+      // Core 随后写入共享 isolation scope；回调退休 client 时不能留下旧数据。
+      return lifetime.acceptsTelemetry() ? result : null;
+    },
+    ...(tracesSampler
+      ? {
+          tracesSampler: (context) => withTelemetryCritical(() => tracesSampler(context)),
+        }
+      : {}),
+    ...(beforeSendSpan
+      ? { beforeSendSpan: (span) => withTelemetryCritical(() => beforeSendSpan(span)) }
+      : {}),
+  };
 }
 
 /**
@@ -272,49 +290,7 @@ export class MiniappClient extends Client<MiniappClientOptions> {
     const lifetime = new ClientLifetime();
     const pendingOperationStops = new Set<() => void>();
     const dsn = options.dsn ? makeDsn(options.dsn) : undefined;
-    let shutdownTransport = (): void => {};
-    let revokeTransport = (): void => {};
-    let transportRuntime: TransportRuntimeHandle | undefined;
-    let offlineStore: MiniappOfflineStore | undefined;
-    let initializeStore: (() => void) | undefined;
-    // Core 构造 transport 时 this 尚不可用；只装配代理，super 完成后使用 Core 的已解析策略。
-    const runtimeStore = (
-      config: Omit<MiniappOfflineStoreOptions, 'targetId' | 'policyId'>,
-    ): OfflineStore => {
-      initializeStore = () => {
-        offlineStore = createMiniappOfflineStore(
-          {
-            ...config,
-            targetId: dsn ? offlineTargetId(dsn, options.tunnel) : 'no-dsn',
-            policyId: cachePrivacyPolicy(
-              options,
-              this.getDataCollectionOptions(),
-              this.getSdkMetadata()?.sdk?.settings?.infer_ip,
-            ),
-          },
-          () => lifetime.canUseStore(),
-        );
-      };
-      return {
-        push: (envelope) => offlineStore!.push(envelope),
-        unshift: (envelope) => offlineStore!.unshift(envelope),
-        shift: () => offlineStore!.shift(),
-      };
-    };
-    const tracesSampler = options.tracesSampler;
-    const beforeSendSpan = options.beforeSendSpan;
-    const beforeSend = options.beforeSend;
-    const beforeBreadcrumb = options.beforeBreadcrumb;
     let discardingLogMetrics = false;
-    const canSendEnvelope = (envelope: Envelope): boolean =>
-      lifetime.canSend() &&
-      (!discardingLogMetrics || !envelopeContainsItemType(envelope, ['log', 'trace_metric']));
-    const guardTransport = (transport: Transport): Transport => ({
-      send: (envelope) =>
-        canSendEnvelope(envelope) ? transport.send(envelope) : resolvedSyncPromise({}),
-      flush: (timeout) =>
-        lifetime.state === 'closed' ? Promise.resolve(false) : transport.flush(timeout),
-    });
     const usesCustomTransport = typeof transportFactory === 'function';
     const defaultIntegrationsMode = resolveDefaultIntegrationsMode(options.defaultIntegrations);
     const hasConfiguredMiniappPlatform =
@@ -331,6 +307,16 @@ export class MiniappClient extends Client<MiniappClientOptions> {
       cacheMaxBytes: options.consentCacheMaxBytes,
       cacheMaxAge: options.consentCacheMaxAge,
       onDrop: options.onConsentCacheDrop,
+    });
+    const managedTransport = createManagedTransport({
+      options,
+      transportFactory,
+      runtimeManaged,
+      dsn,
+      lifetime,
+      consent,
+      pendingOperationStops,
+      isDiscardingLogMetrics: () => discardingLogMetrics,
     });
 
     // 2.0 固定 stream；采样、SpanBuffer 与发送格式由 core 原生实现负责。
@@ -360,125 +346,10 @@ export class MiniappClient extends Client<MiniappClientOptions> {
       miniappPlatform,
       // 2.0 按 core 调用即采集；关闭前后都守住用户回调边界。
       sendClientReports: options.sendClientReports ?? true,
-      beforeSend: (event, hint) => {
-        const result = beforeSend ? withTelemetryCritical(() => beforeSend(event, hint)) : event;
-        // 隔离复用的业务对象，避免 Core 在发送时改写原对象。
-        const copy = (processed: typeof event | null): typeof event | null =>
-          isPlainObject(processed) ? { ...processed } : processed;
-        return isThenable(result) ? resolvedSyncPromise(result).then(copy) : copy(result);
-      },
-      beforeSendLog: (log) => {
-        if (!lifetime.acceptsTelemetry()) return null;
-        const result = options.beforeSendLog
-          ? withTelemetryCritical(() => options.beforeSendLog!(log))
-          : log;
-        return lifetime.acceptsTelemetry() ? result : null;
-      },
-      beforeSendMetric: (metric) => {
-        if (!lifetime.acceptsTelemetry()) return null;
-        const result = options.beforeSendMetric
-          ? withTelemetryCritical(() => options.beforeSendMetric!(metric))
-          : metric;
-        return lifetime.acceptsTelemetry() ? result : null;
-      },
-      beforeBreadcrumb: (breadcrumb, hint) => {
-        if (!lifetime.acceptsTelemetry()) return null;
-        const result = beforeBreadcrumb
-          ? withTelemetryCritical(() => beforeBreadcrumb(breadcrumb, hint))
-          : breadcrumb;
-        // Core 随后写入共享 isolation scope；回调退休 client 时不能留下旧数据。
-        return lifetime.acceptsTelemetry() ? result : null;
-      },
-      ...(tracesSampler
-        ? {
-            tracesSampler: (context) => withTelemetryCritical(() => tracesSampler!(context)),
-          }
-        : {}),
-      ...(beforeSendSpan
-        ? { beforeSendSpan: (span) => withTelemetryCritical(() => beforeSendSpan!(span)) }
-        : {}),
+      ...buildClientHooks(options, lifetime),
       integrations: Array.isArray(options.integrations) ? options.integrations : [],
       stackParser: stackParserFromStackParserOptions(options.stackParser ?? miniappStackParser),
-      transport: (transportOptions: BaseTransportOptions) => {
-        const miniappTransportOptions = transportOptions as MiniappTransportOptions;
-        const underlyingTransport = transportFactory
-          ? transportFactory(miniappTransportOptions)
-          : createMiniappTransport(
-              {
-                ...miniappTransportOptions,
-                headers: miniappTransportOptions.headers ?? {},
-              },
-              () => lifetime.canSend(),
-              () => consent.isGranted(),
-              () => lifetime.warnings.add('binary_request_unsupported'),
-            );
-        if (!transportFactory) {
-          shutdownTransport = () => shutdownMiniappTransport(underlyingTransport);
-          revokeTransport = () => revokeMiniappTransport(underlyingTransport);
-        }
-        const baseTransport: Transport = {
-          send: (envelope) => {
-            if (!canSendEnvelope(envelope)) return resolvedSyncPromise({});
-            if (!runtimeManaged && !consent.isGranted()) {
-              lifetime.warnings.add('low_level_consent_blocking');
-              return Promise.reject(
-                new Error('Low-level client consent blocked; no SDK offline store is available'),
-              );
-            }
-            return waitForTransport(
-              underlyingTransport.send(envelope),
-              pendingOperationStops,
-              lifetime,
-              {},
-            );
-          },
-          flush: (timeout) => {
-            if (lifetime.state === 'closed') return Promise.resolve(false);
-            const flushed = underlyingTransport.flush(timeout);
-            // 用户 flush 可同步 dispose；Core 的等待也须结算，不能仅中断 SDK 外层 Promise。
-            return waitForTransport(flushed, pendingOperationStops, lifetime, false);
-          },
-        };
-        if (!runtimeManaged) return baseTransport;
-
-        // 同意门与弱网重试共用一层 core offline；required=true 保留强制缓存含义。
-        // 自定义 transport 也经过 consent 入口，不旁路 core 私有队列。
-        const requiresConsent = options.requireConsent === true;
-        if (!requiresConsent && (usesCustomTransport || options.enableOfflineCache === false)) {
-          return baseTransport;
-        }
-        const store = requiresConsent
-          ? runtimeStore({
-              // 授权前后共用 consent 配置和保留最旧的淘汰策略，不切换到 offlineCache 默认值。
-              offlineCacheLimit: consent.config.cacheLimit ?? 100,
-              ...(consent.config.cacheMaxAge !== undefined && {
-                offlineCacheMaxAge: consent.config.cacheMaxAge,
-              }),
-              ...(consent.config.cacheMaxBytes !== undefined && {
-                maxBytes: consent.config.cacheMaxBytes,
-              }),
-              evictionMode: 'preserve-oldest',
-              onDrop: consent.notifyDrop,
-            })
-          : runtimeStore({
-              ...(options.offlineCacheLimit !== undefined && {
-                offlineCacheLimit: options.offlineCacheLimit,
-              }),
-              ...(options.offlineCacheMaxAge !== undefined && {
-                offlineCacheMaxAge: options.offlineCacheMaxAge,
-              }),
-            });
-        const offline = createConsentAwareOfflineTransport(
-          baseTransport,
-          miniappTransportOptions,
-          store,
-          () => consent.isGranted(),
-          () => lifetime.canUseStore(),
-          !requiresConsent,
-        );
-        transportRuntime = getTransportRuntime(offline);
-        return guardTransport(offline);
-      },
+      transport: managedTransport.transport,
     };
 
     // Core 先读取 bufferSize，再在有 DSN 时展开用户配置。把展开放进下方的工厂，
@@ -511,9 +382,9 @@ export class MiniappClient extends Client<MiniappClientOptions> {
     this._lifetime = lifetime;
     this._pendingOperationStops = pendingOperationStops;
     this._consent = consent;
-    this._shutdownTransport = shutdownTransport;
-    this._revokeTransport = revokeTransport;
-    this._transportRuntime = transportRuntime;
+    this._shutdownTransport = managedTransport.getShutdown();
+    this._revokeTransport = managedTransport.getRevoke();
+    this._transportRuntime = managedTransport.getTransportRuntime();
     this._discardLateLogMetrics = () => {
       if (discardingLogMetrics) return;
       discardingLogMetrics = true;
@@ -535,8 +406,11 @@ export class MiniappClient extends Client<MiniappClientOptions> {
         ...sdkMetadata.settings,
       };
     }
-    initializeStore?.();
-    this._offlineStore = offlineStore;
+    this._offlineStore = managedTransport.initializeStore(
+      this.getDataCollectionOptions(),
+      this.getSdkMetadata()?.sdk?.settings?.infer_ip,
+    );
+    const transportRuntime = this._transportRuntime;
     lifetime.registerStop(() => transportRuntime?.stopReplay());
     registerClientLifetime(this, lifetime);
     registerClientEnvironment(this, environment);
