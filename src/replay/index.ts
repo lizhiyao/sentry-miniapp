@@ -1,17 +1,16 @@
 import type { eventWithTime } from '@rrweb/types';
 import {
-  createEnvelope,
-  createEventEnvelopeHeaders,
   getClient,
   getDiagnostics,
-  getSdkMetadataForEnvelopeHeader,
   MiniappClient,
   utf8ByteLength,
   uuid4,
   _addFunctionInstrumentationObserver,
 } from '../index';
-import type { Breadcrumb, Event, EventHint, Integration, ReplayEvent } from '../index';
-import { clickEvent, frameEvents, projectFrame, REPLAY_STYLES } from './frame';
+import type { Breadcrumb, Event, EventHint, Integration } from '../index';
+import { buildReplaySegmentEnvelope } from './envelope';
+import { clickEvent, frameEvents, projectFrame } from './frame';
+import { queryWechatPage, type ReplayHost, type ReplayPage } from './query';
 import type {
   ReplayFrame,
   WechatPageReplay,
@@ -23,20 +22,6 @@ export type {
   WechatPageReplayDiagnostics,
   WechatPageReplayOptions,
 } from './types';
-
-interface Query {
-  in(page: object): Query;
-  selectViewport(): { fields(fields: object): Query };
-  selectAll(selector: string): { fields(fields: object): Query };
-  exec(callback: (results: unknown) => void): unknown;
-}
-interface Host {
-  createSelectorQuery(): Query;
-}
-interface Page {
-  route?: string;
-  renderer?: string;
-}
 
 const recorders = new WeakMap<MiniappClient, { recorder: Recorder; stop: () => void }>();
 const DEFAULTS = {
@@ -199,7 +184,7 @@ function rate(value: number | undefined, fallback: number): number {
 
 class Recorder implements WechatPageReplay {
   private state: WechatPageReplayDiagnostics['state'] = 'waiting';
-  private reason: string | undefined;
+  reason: string | undefined;
   private replay: ReplayIdentity = { id: '', sampled: false };
   private frame: ReplayFrame | undefined;
   private frameKey = '';
@@ -212,10 +197,10 @@ class Recorder implements WechatPageReplay {
   private generation = 0;
   private foreground = false;
   private timer: ReturnType<typeof setTimeout> | undefined;
-  private cancel: (() => void) | undefined;
+  cancel: (() => void) | undefined;
   private errors = new Set<string>();
   private dirty = false;
-  private page: Page | undefined;
+  private page: ReplayPage | undefined;
   private destroyed = false;
   private manualStop = false;
   private lastTap = '';
@@ -242,9 +227,9 @@ class Recorder implements WechatPageReplay {
     };
   }
 
-  private available(): Host | undefined {
+  private available(): ReplayHost | undefined {
     const diagnostics = getDiagnostics().platform;
-    const host = (globalThis as { wx?: Host }).wx;
+    const host = (globalThis as { wx?: ReplayHost }).wx;
     return diagnostics.name === 'wechat' &&
       !diagnostics.isMinigame &&
       typeof host?.createSelectorQuery === 'function'
@@ -365,9 +350,9 @@ class Recorder implements WechatPageReplay {
     if (granted && foreground && !manualStop) this.begin(false);
   }
 
-  private currentPage(): Page | undefined {
+  private currentPage(): ReplayPage | undefined {
     try {
-      const getPages = (globalThis as { getCurrentPages?: () => Page[] }).getCurrentPages;
+      const getPages = (globalThis as { getCurrentPages?: () => ReplayPage[] }).getCurrentPages;
       return getPages?.().slice(-1)[0];
     } catch (_error) {
       return undefined;
@@ -407,41 +392,7 @@ class Recorder implements WechatPageReplay {
         this.reason = 'unsupported_host';
         return false;
       }
-      const results = await new Promise<unknown>((resolve) => {
-        const owner: { recorder: Recorder | undefined } = { recorder: this };
-        let complete: ((value: unknown) => void) | undefined = resolve;
-        const finish = (value: unknown): void => {
-          if (!complete) return;
-          clearTimeout(timeout);
-          if (owner.recorder) owner.recorder.cancel = undefined;
-          owner.recorder = undefined;
-          const done = complete;
-          complete = undefined;
-          done(value);
-        };
-        const timeout = setTimeout(() => {
-          if (owner.recorder) {
-            owner.recorder.reason = 'query_timeout';
-          }
-          finish(undefined);
-        }, 2000);
-        this.cancel = () => finish(undefined);
-        try {
-          const query = host.createSelectorQuery().in(page);
-          query.selectViewport().fields({ size: true, scrollOffset: true });
-          query.selectAll(this.config.selector).fields({
-            dataset: true,
-            mark: true,
-            rect: true,
-            size: true,
-            computedStyle: [...REPLAY_STYLES],
-          });
-          query.exec(finish);
-        } catch (_error) {
-          this.reason = 'query_failed';
-          finish(undefined);
-        }
-      });
+      const results = await queryWechatPage(host, page, this.config.selector, this);
       if (results === undefined) return false;
       if (!this.eligible() || token !== this.generation || this.currentPage() !== page)
         return false;
@@ -630,45 +581,18 @@ class Recorder implements WechatPageReplay {
     )
       return Promise.resolve(false);
     try {
-      const replayId = this.replay.id;
-      const recording =
-        JSON.stringify({ segment_id: this.segmentId }) + '\n' + JSON.stringify(this.events);
-      const options = client.getOptions();
-      const sdk = client.getSdkMetadata()?.sdk;
-      const replayEvent: ReplayEvent = {
-        type: 'replay_event',
-        event_id: replayId,
-        replay_id: replayId,
-        segment_id: this.segmentId,
-        replay_type: this.mode,
-        replay_start_timestamp: (this.mode === 'buffer' ? this.bufferAt : this.startedAt) / 1000,
-        timestamp: Date.now() / 1000,
-        urls: this.frame ? [this.frame.href] : [],
-        error_ids: [...this.errors],
-        trace_ids: [],
-        segment_names: [],
-        platform: 'javascript',
-        ...(sdk ? { sdk } : {}),
-        tags: {
-          'miniapp.replay.coverage': 'marked-nodes',
-          'miniapp.replay.source': 'selector-query',
-        },
-        ...(options.release ? { release: options.release } : {}),
-        ...(options.environment ? { environment: options.environment } : {}),
-      };
       const dsn = client.getDsn();
       if (!dsn) return Promise.resolve(false);
-      const envelope = createEnvelope(
-        createEventEnvelopeHeaders(
-          replayEvent,
-          getSdkMetadataForEnvelopeHeader(replayEvent),
-          options.tunnel,
-          dsn,
-        ),
-        [
-          [{ type: 'replay_event' }, replayEvent],
-          [{ type: 'replay_recording', length: utf8ByteLength(recording) }, recording],
-        ],
+      const envelope = buildReplaySegmentEnvelope(
+        client,
+        dsn,
+        this.replay.id,
+        this.segmentId,
+        this.mode,
+        this.mode === 'buffer' ? this.bufferAt : this.startedAt,
+        this.frame?.href,
+        [...this.errors],
+        this.events,
       );
       this.segmentId++;
       this.sentAt = Date.now();
