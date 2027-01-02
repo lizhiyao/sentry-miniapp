@@ -90,7 +90,6 @@ describe('NetworkBreadcrumbs tracing', () => {
     harness.afterEach();
   });
 
-
   it('should sanitize query and fragment from request span name', () => {
     const integration = new NetworkBreadcrumbs();
     setupIntegration(integration);
@@ -127,7 +126,6 @@ describe('NetworkBreadcrumbs tracing', () => {
       expect.objectContaining({ name: 'GET data:text/plain' }),
     );
   });
-
 
   it('should not inject trace headers when trace propagation is disabled', () => {
     const integration = new NetworkBreadcrumbs({ enableTracePropagation: false });
@@ -376,7 +374,6 @@ describe('NetworkBreadcrumbs tracing', () => {
     );
   });
 
-
   it('creates a standalone segment span when no active span exists', () => {
     mockGetActiveSpan.mockReturnValueOnce(undefined);
     vi.mocked(Date.now).mockReturnValueOnce(1000).mockReturnValueOnce(1125);
@@ -519,10 +516,7 @@ describe('NetworkBreadcrumbs tracing', () => {
     miniappSdk.request({ url: 'https://api.example.com/slow' });
 
     expect(mockSetHttpStatus).toHaveBeenCalledWith(mockSpan, 503);
-    expect(addBreadcrumb).toHaveBeenNthCalledWith(
-      1,
-      expect.objectContaining({ level: 'warning' }),
-    );
+    expect(addBreadcrumb).toHaveBeenNthCalledWith(1, expect.objectContaining({ level: 'warning' }));
     expect(addBreadcrumb).toHaveBeenNthCalledWith(
       2,
       expect.objectContaining({
@@ -562,9 +556,9 @@ describe('NetworkBreadcrumbs tracing', () => {
     const integration = new NetworkBreadcrumbs();
     setupIntegration(integration);
 
-    expect(() =>
-      crossPlatform.sdk().request({ url: 'https://api.example.com/crash' }),
-    ).toThrow('request crashed');
+    expect(() => crossPlatform.sdk().request({ url: 'https://api.example.com/crash' })).toThrow(
+      'request crashed',
+    );
     expect(mockSpanSetAttribute).toHaveBeenCalledWith('error.message', 'request crashed');
     expect(mockSpanEnd).toHaveBeenCalledTimes(1);
   });
@@ -577,9 +571,9 @@ describe('NetworkBreadcrumbs tracing', () => {
     const integration = new NetworkBreadcrumbs();
     setupIntegration(integration);
 
-    expect(() =>
-      crossPlatform.sdk().request({ url: 'https://api.example.com/crash' }),
-    ).toThrow('request crashed');
+    expect(() => crossPlatform.sdk().request({ url: 'https://api.example.com/crash' })).toThrow(
+      'request crashed',
+    );
     expect(mockSpanSetAttribute).toHaveBeenCalledWith('error.message', 'request crashed');
   });
 });

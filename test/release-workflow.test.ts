@@ -215,9 +215,15 @@ describe('verified tarball publishing', () => {
 
 const sourceModule = '../scripts/internal/release-source.mjs';
 const checksModule = '../scripts/internal/release-checks.mjs';
+const coreUpdateModule = '../scripts/internal/core-update-issue.mjs';
+const concurrencyModule = '../scripts/internal/concurrency.mjs';
 const { validateReleaseSource } = await import(sourceModule);
 const { runReleaseChecks } = await import(checksModule);
 const { findReleaseEvidence } = await import(evidenceModule);
+const { planCoreUpdateIssue, syncCoreUpdateIssue, formatCoreUpdateTitle } = await import(
+  coreUpdateModule
+);
+const { mapWithConcurrency, resolveCheckConcurrency } = await import(concurrencyModule);
 
 describe('release source identity', () => {
   it.each([
@@ -337,7 +343,13 @@ describe('shared release checks', () => {
       else expect(scriptNames).toContain('build');
       if (mode !== 'node')
         expect(scriptNames).toEqual(
-          expect.arrayContaining(['lint', 'typecheck', 'docs:build', 'build:miniapp']),
+          expect.arrayContaining([
+            'lint',
+            'format:check',
+            'typecheck',
+            'docs:build',
+            'build:miniapp',
+          ]),
         );
       for (let failAt = 0; failAt < completed.length; failAt++) {
         let calls = 0;
@@ -363,6 +375,9 @@ const publishWorkflow = loadYaml(await readFile('.github/workflows/publish.yml',
 const ciWorkflow = loadYaml(await readFile('.github/workflows/ci.yml', 'utf8'));
 const frameworksWorkflow = loadYaml(
   await readFile('.github/workflows/framework-examples.yml', 'utf8'),
+);
+const coreUpdateWorkflow = loadYaml(
+  await readFile('.github/workflows/check-sentry-core.yml', 'utf8'),
 );
 
 describe('publish workflow gates', () => {
@@ -475,6 +490,62 @@ describe('publish workflow gates', () => {
     expect(source['continue-on-error']).toBeUndefined();
     expect(source.run).toContain('validateReleaseSource');
   });
+
+  it('configures PR-only concurrency cancellation, Yarn cache, and v6 actions across workflows', () => {
+    const evalExpr = (raw: string, ctx: Record<string, unknown>) =>
+      runInNewContext(raw.replace(/^\$\{\{/, '').replace(/\}\}$/, ''), ctx);
+    for (const wf of [ciWorkflow, frameworksWorkflow]) {
+      expect(
+        evalExpr(wf.concurrency['cancel-in-progress'], {
+          github: { event_name: 'pull_request' },
+        }),
+      ).toBe(true);
+      expect(
+        evalExpr(wf.concurrency['cancel-in-progress'], {
+          github: { event_name: 'push' },
+        }),
+      ).toBe(false);
+    }
+    const fwGroupExpr = frameworksWorkflow.concurrency.group.replace('framework-examples-', '');
+    expect(
+      evalExpr(fwGroupExpr, {
+        github: { event_name: 'workflow_call', ref: 'refs/tags/v2.3.2' },
+        inputs: { ref: 'deadbeef' },
+      }),
+    ).toBe('deadbeef');
+    expect(
+      evalExpr(fwGroupExpr, {
+        github: { event_name: 'push', ref: 'refs/heads/master' },
+        inputs: { ref: '' },
+      }),
+    ).toBe('refs/heads/master');
+    for (const job of [
+      ciWorkflow.jobs.quality,
+      ciWorkflow.jobs['build-and-test'],
+      frameworksWorkflow.jobs.build,
+    ]) {
+      expect(job.steps.some((step: { uses?: string }) => step.uses === 'actions/checkout@v6')).toBe(
+        true,
+      );
+      expect(
+        job.steps.some((step: { uses?: string }) => step.uses === 'actions/setup-node@v6'),
+      ).toBe(true);
+      expect(job.steps.some((step: { uses?: string }) => step.uses === 'actions/cache@v4')).toBe(
+        true,
+      );
+    }
+    expect(
+      coreUpdateWorkflow.jobs['check-update'].steps.some(
+        (step: { uses?: string }) => step.uses === 'actions/checkout@v6',
+      ),
+    ).toBe(true);
+    expect(
+      coreUpdateWorkflow.jobs['check-update'].steps.some((step: { run?: string }) =>
+        step.run?.includes('scripts/internal/core-update-issue.mjs'),
+      ),
+    ).toBe(true);
+  });
+
   it.each(['valid', 'failure', 'invalid-json', 'invalid-shape'])(
     'query %s produces conservative independent fallback decisions',
     async (scenario) => {
@@ -514,4 +585,130 @@ describe('publish workflow gates', () => {
       }
     },
   );
+});
+
+describe('core update tracking issue sync', () => {
+  it('plans noop, create, skip, and in-place update without duplicate open issues', () => {
+    expect(planCoreUpdateIssue('11.30.0', '11.30.0', [])).toEqual({
+      action: 'noop',
+      reason: 'up-to-date',
+    });
+
+    const unrelated = [{ number: 12, title: 'chore(deps): bump vite' }];
+    const created = planCoreUpdateIssue('11.30.0', '11.31.0', unrelated);
+    expect(created).toMatchObject({
+      action: 'create',
+      title: formatCoreUpdateTitle('11.30.0', '11.31.0'),
+    });
+
+    const exactTitle = formatCoreUpdateTitle('11.30.0', '11.31.0');
+    expect(
+      planCoreUpdateIssue('11.30.0', '11.31.0', [...unrelated, { number: 77, title: exactTitle }]),
+    ).toEqual({
+      action: 'skip',
+      issueNumber: 77,
+      title: exactTitle,
+    });
+
+    const updated = planCoreUpdateIssue('11.30.0', '11.32.0', [
+      ...unrelated,
+      { number: 70, title: formatCoreUpdateTitle('11.29.0', '11.30.0') },
+      { number: 77, title: exactTitle },
+    ]);
+    expect(updated).toMatchObject({
+      action: 'update',
+      issueNumber: 77,
+      title: formatCoreUpdateTitle('11.30.0', '11.32.0'),
+    });
+    expect(updated.body).toContain('`11.32.0`');
+  });
+
+  it.each([
+    {
+      scenario: 'noop',
+      current: '11.30.0',
+      latest: '11.30.0',
+      openIssues: [],
+      expectedCalls: 0,
+      expectedSecondPrefix: null,
+    },
+    {
+      scenario: 'create',
+      current: '11.30.0',
+      latest: '11.31.0',
+      openIssues: [],
+      expectedCalls: 2,
+      expectedSecondPrefix: ['gh', 'issue', 'create', '--title'],
+    },
+    {
+      scenario: 'skip',
+      current: '11.30.0',
+      latest: '11.31.0',
+      openIssues: [{ number: 88, title: formatCoreUpdateTitle('11.30.0', '11.31.0') }],
+      expectedCalls: 1,
+      expectedSecondPrefix: null,
+    },
+    {
+      scenario: 'update',
+      current: '11.30.0',
+      latest: '11.32.0',
+      openIssues: [{ number: 88, title: formatCoreUpdateTitle('11.30.0', '11.31.0') }],
+      expectedCalls: 2,
+      expectedSecondPrefix: ['gh', 'issue', 'edit', '88'],
+    },
+  ])(
+    'syncCoreUpdateIssue handles $scenario via gh CLI',
+    ({ scenario, current, latest, openIssues, expectedCalls, expectedSecondPrefix }) => {
+      const calls: string[][] = [];
+      const execute = (command: string, args: string[]) => {
+        calls.push([command, ...args]);
+        if (args[1] === 'list') return JSON.stringify(openIssues);
+        return '';
+      };
+
+      const result = syncCoreUpdateIssue(current, latest, execute);
+      expect(result.action).toBe(scenario);
+      expect(calls).toHaveLength(expectedCalls);
+      if (expectedSecondPrefix) {
+        expect(calls[1].slice(0, expectedSecondPrefix.length)).toEqual(expectedSecondPrefix);
+      }
+    },
+  );
+});
+
+describe('bounded check concurrency', () => {
+  it('preserves input order while capping concurrent workers and stops scheduling on error', async () => {
+    let active = 0;
+    let peak = 0;
+    const delays = [30, 5, 25, 1, 15, 2];
+    const output = await mapWithConcurrency(delays, 2, async (delay: number, index: number) => {
+      active++;
+      peak = Math.max(peak, active);
+      await new Promise((resolveDelay) => setTimeout(resolveDelay, delay));
+      active--;
+      return `${index}:${delay}`;
+    });
+    expect(peak).toBeLessThanOrEqual(2);
+    expect(output).toEqual(delays.map((delay, index) => `${index}:${delay}`));
+
+    const started: number[] = [];
+    await expect(
+      mapWithConcurrency([0, 1, 2, 3, 4], 2, async (item: number) => {
+        started.push(item);
+        if (item === 0) throw new Error('boom');
+        await new Promise((resolveDelay) => setTimeout(resolveDelay, 20));
+        return item;
+      }),
+    ).rejects.toThrow('boom');
+    expect(started).toEqual([0, 1]);
+  });
+
+  it('respects valid SENTRY_CHECK_CONCURRENCY integers and rejects malformed values', () => {
+    vi.stubEnv('SENTRY_CHECK_CONCURRENCY', '3');
+    expect(resolveCheckConcurrency(6)).toBe(3);
+    for (const invalid of ['0', '-1', '3abc', '3.5', 'invalid']) {
+      vi.stubEnv('SENTRY_CHECK_CONCURRENCY', invalid);
+      expect(resolveCheckConcurrency(1)).toBe(1);
+    }
+  });
 });

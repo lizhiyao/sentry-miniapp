@@ -1,10 +1,5 @@
 import { describe, it, expect, beforeEach, vi } from 'vitest';
-import {
-  wrap,
-  fill,
-  getErrorDetails,
-  getFunctionName,
-} from '../src/helpers';
+import { wrap, fill, getErrorDetails, getFunctionName } from '../src/helpers';
 
 describe('Helpers', () => {
   beforeEach(() => {
@@ -464,10 +459,9 @@ describe('Helpers', () => {
     });
 
     it('should use an embedded host stack when the stack property is empty', () => {
-      const embeddedStack = [
-        'TypeError: player is undefined',
-        'at update (game.js:20:3)',
-      ].join('\n');
+      const embeddedStack = ['TypeError: player is undefined', 'at update (game.js:20:3)'].join(
+        '\n',
+      );
 
       expect(getErrorDetails({ message: embeddedStack, stack: '' })).toEqual({
         message: 'player is undefined',
@@ -476,12 +470,9 @@ describe('Helpers', () => {
       });
     });
 
-    it.each([null, undefined, false, 0])(
-      'should ignore non-error primitive value %j',
-      value => {
-        expect(getErrorDetails(value)).toBeUndefined();
-      },
-    );
+    it.each([null, undefined, false, 0])('should ignore non-error primitive value %j', (value) => {
+      expect(getErrorDetails(value)).toBeUndefined();
+    });
 
     it('should contain host objects whose error properties throw', () => {
       const value = new Proxy(
@@ -596,5 +587,4 @@ describe('Helpers', () => {
       expect(getFunctionName(fn)).toBe('<anonymous>');
     });
   });
-
 });

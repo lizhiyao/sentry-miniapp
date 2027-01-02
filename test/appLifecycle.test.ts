@@ -280,7 +280,9 @@ describe('appLifecycle（单一 App 包装）', () => {
     expect(frozen.onHide()).toBe(42);
     expect(business).toHaveBeenCalledOnce();
     const error = new Error('original registration failure');
-    realApp.mockImplementationOnce(() => { throw error; });
+    realApp.mockImplementationOnce(() => {
+      throw error;
+    });
     expect(() => wrapper.apply(receiver, [frozen, extra])).toThrow(error);
     expect(realApp).toHaveBeenCalledTimes(4);
     stop();

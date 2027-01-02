@@ -1,9 +1,6 @@
 import { describe, expect, it } from 'vitest';
 
-import {
-  isMarkedSentryRequest,
-  markSentryRequest,
-} from '../src/transports/requestMarker';
+import { isMarkedSentryRequest, markSentryRequest } from '../src/transports/requestMarker';
 
 describe('transport request marker', () => {
   it('recognizes the original request options', () => {

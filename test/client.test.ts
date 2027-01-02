@@ -457,22 +457,37 @@ describe('MiniappClient', () => {
       resetPlatformCache();
       for (const key of ['sendDefaultPii', 'enableLogs']) {
         for (const value of [false, true]) {
-          expect(() => createClient({
-            dsn: 'https://test@sentry.io/123',
-            [key]: value,
-            transport: () => { throw new Error('must reject before transport construction'); },
-          } as MiniappOptions)).toThrow(new RegExp(`${key}.*removed`));
+          expect(() =>
+            createClient({
+              dsn: 'https://test@sentry.io/123',
+              [key]: value,
+              transport: () => {
+                throw new Error('must reject before transport construction');
+              },
+            } as MiniappOptions),
+          ).toThrow(new RegExp(`${key}.*removed`));
         }
-        expect(() => new MiniappClient(Object.defineProperties(Object.create({ [key]: false }), {
-          dsn: { value: 'https://test@sentry.io/123' },
-          transport: { get() { throw new Error('must reject before reading transport'); } },
-        }))).toThrow(new RegExp(`${key}.*removed`));
+        expect(
+          () =>
+            new MiniappClient(
+              Object.defineProperties(Object.create({ [key]: false }), {
+                dsn: { value: 'https://test@sentry.io/123' },
+                transport: {
+                  get() {
+                    throw new Error('must reject before reading transport');
+                  },
+                },
+              }),
+            ),
+        ).toThrow(new RegExp(`${key}.*removed`));
 
         const changingOptions = {
           [key]: undefined as boolean | undefined,
           get transport() {
             changingOptions[key] = false;
-            return () => { throw new Error('must reject before transport construction'); };
+            return () => {
+              throw new Error('must reject before transport construction');
+            };
           },
         };
         expect(() => new MiniappClient(changingOptions)).toThrow(new RegExp(`${key}.*removed`));

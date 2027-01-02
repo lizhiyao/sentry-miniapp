@@ -102,9 +102,9 @@ describe('可选宿主能力失败时保留独立采集（真实 Core）', () =>
     expect(handler).toBeTypeOf('function');
     handler!(new Error('available onError'));
     await owner.flush();
-    expect(collectEnvelopePayloads<Event>(captured, ['event'])[0]?.exception?.values?.[0]?.value).toBe(
-      'available onError',
-    );
+    expect(
+      collectEnvelopePayloads<Event>(captured, ['event'])[0]?.exception?.values?.[0]?.value,
+    ).toBe('available onError');
     owner.dispose();
     handler!(new Error('late report'));
     expect(collectEnvelopePayloads<Event>(captured, ['event'])).toHaveLength(1);
@@ -134,8 +134,8 @@ describe('可选宿主能力失败时保留独立采集（真实 Core）', () =>
     expect(handler).toBeTypeOf('function');
     handler!(new Error('readonly stack limit'));
     await owner.flush();
-    expect(collectEnvelopePayloads<Event>(captured, ['event'])[0]?.exception?.values?.[0]?.value).toBe(
-      'readonly stack limit',
-    );
+    expect(
+      collectEnvelopePayloads<Event>(captured, ['event'])[0]?.exception?.values?.[0]?.value,
+    ).toBe('readonly stack limit');
   });
 });

@@ -208,7 +208,9 @@ describe('长期 producer 使用当前 Session；调度任务保留原 Session�
           return breadcrumb;
         },
         beforeSend: (event) => {
-          if (event.exception?.values?.some((value) => value.value === 'timer scheduled before B')) {
+          if (
+            event.exception?.values?.some((value) => value.value === 'timer scheduled before B')
+          ) {
             timerScope = getCurrentScope().getSession();
             deliverySpan = startInactiveSpan({
               name: 'actual observer delivery',
@@ -373,7 +375,11 @@ describe('长期 producer 使用当前 Session；调度任务保留原 Session�
       expect(second).toMatchObject({ status: 'ok', errors: 0 });
       expect(collectEnvelopePayloads<Event>(envelopes, ['event'])).toHaveLength(1);
       hides[0]!();
-      expect(sessions().filter((session) => session.sid === second.sid).at(-1)).toMatchObject({
+      expect(
+        sessions()
+          .filter((session) => session.sid === second.sid)
+          .at(-1),
+      ).toMatchObject({
         status: 'exited',
         errors: 0,
       });

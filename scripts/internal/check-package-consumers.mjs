@@ -11,6 +11,7 @@ import { runInNewContext } from 'node:vm';
 import { pack, unpack } from '@publint/pack';
 import { checkPackageReplay } from './check-package-replay.mjs';
 import { checkPackageTreeShaking } from './check-package-tree-shaking.mjs';
+import { mapWithConcurrency, resolveCheckConcurrency } from './concurrency.mjs';
 
 const execFileAsync = promisify(execFile);
 const repoRoot = resolve(dirname(fileURLToPath(import.meta.url)), '../..');
@@ -614,53 +615,55 @@ try {
   await writeConsumer(cjsConsumer, runtimeProbe('cjs'));
   await writeConsumer(esmConsumer, runtimeProbe('esm'));
 
-  const cjsExecutions = [];
-  for (const runtimeMode of [
-    'native-builtins',
-    'native-query-only',
-    'native-query-readonly',
-    'core-query-readonly',
-    'writable-query-nonconfigurable',
-    'partial-url-search-params',
-    'invalid-query-encoding',
-    'frozen-request',
-    'unreadable-browser',
-    'missing-url',
-    'missing-reflect',
-    'partial-reflect',
-    'missing-builtins',
-    'partial-encoder',
-  ]) {
-    cjsExecutions.push(
-      await runNode(cjsConsumer, tempRoot, {
-        scriptArgs: ['wechat', runtimeMode],
-      }),
-    );
-  }
-  const cjsExecution = cjsExecutions[0];
-  // 快手小游戏禁用动态代码生成；两个入口分别加载真实 CJS，不能只覆盖同名平台的首个对象。
-  for (const contract of platformContracts.filter(({ platform }) => platform === 'kuaishou')) {
-    cjsExecutions.push(
-      await runNode(cjsConsumer, tempRoot, {
+  const checkConcurrency = resolveCheckConcurrency();
+  const cjsTasks = [
+    ...[
+      'native-builtins',
+      'native-query-only',
+      'native-query-readonly',
+      'core-query-readonly',
+      'writable-query-nonconfigurable',
+      'partial-url-search-params',
+      'invalid-query-encoding',
+      'frozen-request',
+      'unreadable-browser',
+      'missing-url',
+      'missing-reflect',
+      'partial-reflect',
+      'missing-builtins',
+      'partial-encoder',
+    ].map((runtimeMode) => ({
+      scriptArgs: ['wechat', runtimeMode],
+      nodeArgs: [],
+    })),
+    // 快手小游戏禁用动态代码生成；两个入口分别加载真实 CJS，不能只覆盖同名平台的首个对象。
+    ...platformContracts
+      .filter(({ platform }) => platform === 'kuaishou')
+      .map((contract) => ({
         scriptArgs: [contract.globalName, 'native-builtins'],
         nodeArgs: ['--disallow-code-generation-from-strings'],
-      }),
-    );
-  }
+      })),
+  ];
+  const cjsExecutions = await mapWithConcurrency(cjsTasks, checkConcurrency, (task) =>
+    runNode(cjsConsumer, tempRoot, task),
+  );
+  const cjsExecution = cjsExecutions[0];
   const esmScenarios = platformContracts.flatMap((contract) =>
     hostRuntimeModes.map((runtimeMode) => ({ contract, runtimeMode })),
   );
-  const esmExecutions = [];
-  for (const { contract, runtimeMode } of esmScenarios) {
-    console.log(`Checking ESM ${contract.globalName} ${runtimeMode}`);
-    esmExecutions.push(
-      await runNode(esmConsumer, tempRoot, {
+  console.log(
+    `Checking ${esmScenarios.length} ESM host matrix probes (concurrency ${checkConcurrency})`,
+  );
+  const esmExecutions = await mapWithConcurrency(
+    esmScenarios,
+    checkConcurrency,
+    ({ contract, runtimeMode }) =>
+      runNode(esmConsumer, tempRoot, {
         scriptArgs: [contract.globalName, runtimeMode],
         nodeArgs:
           contract.platform === 'kuaishou' ? ['--disallow-code-generation-from-strings'] : [],
       }),
-    );
-  }
+  );
   for (const execution of cjsExecutions) {
     assert.equal(execution.stderr, '', `CJS import emitted stderr:\n${execution.stderr}`);
     const result = JSON.parse(execution.stdout);

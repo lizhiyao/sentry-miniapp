@@ -23,14 +23,7 @@ import { init } from '../src/index';
 
 type PlatformGlobal = 'wx' | 'my' | 'tt' | 'dd' | 'qq' | 'swan' | 'ks' | 'kwaigame';
 type RequestMethod = 'request' | 'httpRequest';
-type MiniappPlatform =
-  | 'wechat'
-  | 'alipay'
-  | 'bytedance'
-  | 'dingtalk'
-  | 'qq'
-  | 'swan'
-  | 'kuaishou';
+type MiniappPlatform = 'wechat' | 'alipay' | 'bytedance' | 'dingtalk' | 'qq' | 'swan' | 'kuaishou';
 
 interface PlatformContract {
   globalName: PlatformGlobal;
@@ -181,22 +174,12 @@ describe.each(PLATFORM_CONTRACTS)(
           errorHandlers.delete(handler);
         }),
         onUnhandledRejection: vi.fn(
-          (
-            handler: (payload: {
-              reason: string | Error;
-              promise: Promise<unknown>;
-            }) => void,
-          ) => {
+          (handler: (payload: { reason: string | Error; promise: Promise<unknown> }) => void) => {
             rejectionHandlers.add(handler);
           },
         ),
         offUnhandledRejection: vi.fn(
-          (
-            handler: (payload: {
-              reason: string | Error;
-              promise: Promise<unknown>;
-            }) => void,
-          ) => {
+          (handler: (payload: { reason: string | Error; promise: Promise<unknown> }) => void) => {
             rejectionHandlers.delete(handler);
           },
         ),

@@ -569,7 +569,8 @@ describe('NetworkBreadcrumbs Integration', () => {
       }),
     );
     // 非字符串 URL 的宿主再次转换可以改变目标，不能用首次转换放行隐私边界。
-    const stringify = vi.fn()
+    const stringify = vi
+      .fn()
       .mockReturnValueOnce('https://allowed.example/work')
       .mockReturnValue('https://outside.example/work');
     const url = { toString: stringify };
@@ -581,9 +582,12 @@ describe('NetworkBreadcrumbs Integration', () => {
       sent.success({ statusCode: 200, data: { safe: 1 } });
     });
     vi.spyOn(crossPlatform, 'sdk').mockReturnValue({ request: requestWithConversion });
-    setupIntegration(new NetworkBreadcrumbs({
-      traceNetworkBody: true, tracePropagationTargets: ['https://allowed.example'],
-    }));
+    setupIntegration(
+      new NetworkBreadcrumbs({
+        traceNetworkBody: true,
+        tracePropagationTargets: ['https://allowed.example'],
+      }),
+    );
     crossPlatform.sdk().request({ url, data: { safe: 1 } } as any);
     expect(stringify).toHaveBeenCalledTimes(2);
     const data = (addBreadcrumb as Mock).mock.calls.at(-1)![0].data;
