@@ -21,7 +21,7 @@
 
 SDK 只支持 Core 的 span streaming 管道，使采样、生命周期排空和缓存重放围绕同一遥测模型工作，避免维护两套性能协议及其转换规则。Core 自身仍有 static transaction 入口；选择单一管道是本 SDK 的职责范围。
 
-[Core 在 segment 结束或首次排空时固定动态采样上下文](https://github.com/getsentry/sentry-javascript/pull/26653)，以先发生的时点为准。后续 span 批次沿用首次发出的 envelope `trace`；根 span 自身仍可在结束前更新名称。该契约由[实际 envelope 回归](test/performance.realcore.test.ts)验证。
+[Core 在 segment 结束或首次排空时固定动态采样上下文](https://github.com/getsentry/sentry-javascript/pull/26653)，以先发生的时点为准。后续 span 批次沿用首次发出的 envelope `trace`；根 span 自身仍可在结束前更新名称。该契约由[实际 envelope 回归](test/integrations/performance.realcore.test.ts)验证。
 
 Core v11 的[官方自建后台支持基线](https://github.com/getsentry/sentry-javascript/blob/11.4.0/MIGRATION.md#upgrading-from-10x-to-11x)为 Sentry 26.4.2 及以上。部署兼容性须分别验证错误、span、Logs、Metrics 和 Session 的实际接收与展示；单次异常接收成功或关闭 tracing 不能证明完整兼容。用户的版本选择与归档入口集中在[迁移指南](https://sentry-miniapp.pages.dev/guide/migration-2.0#version-choice)。
 
@@ -81,7 +81,7 @@ flowchart TD
 
 自身的 flush 清理通过成功／失败两条 then 分支完成，不依赖 Promise.finally。core-js 不提供 TextEncoder，SDK 的字节预算也需要无需分配编码结果的长度计算，因此 `coreCompat` 保留共用 UTF-8 标量转换；精确 ArrayBuffer 复制属于宿主请求适配。TextEncoder 经过构造及 UTF-8 标量编码检查；缺失、空壳或编码失败时，通过 Core 公开 singleton 注册现有 UTF-8 回退，保留已有编码 singleton，不改写宿主 TextEncoder。构建语法转换、标准库补齐和宿主 API 检测分别解决不同层面的兼容性，不能相互替代。
 
-构建通过 `scripts/internal/share-corejs-helpers.mjs` 共享固定版本两种 core-js 模式中源码及完整依赖闭包一致的基础模块。全局安装、pure 的 path／export、模式标记和可变注册表保持独立；构建不复制标准算法，也不把整个 pure 包替换为全局包。依赖升级前必须复核共享边界，版本守卫会阻止未经复核的构建。ESM 产物压缩格式空白并保留 PURE 注释供消费端 tree-shaking；独立 JS 的原始字节预算由 `check:bundle-size` 在标准与小程序构建中检查，测量方法和证据见[包体积审查](docs/bundle-size-review.md)。
+构建通过 `scripts/internal/share-corejs-helpers.mjs` 共享固定版本两种 core-js 模式中源码及完整依赖闭包一致的基础模块。全局安装、pure 的 path／export、模式标记和可变注册表保持独立；构建不复制标准算法，也不把整个 pure 包替换为全局包。依赖升级前必须复核共享边界，版本守卫会阻止未经复核的构建。ESM 产物压缩格式空白并保留 PURE 注释供消费端 tree-shaking；独立 JS 的原始字节预算由 `check:bundle-size` 在标准与小程序构建中检查，测量方法和证据见[包体积审查](docs/reviews/bundle-size-review.md)。
 
 ### runtime 构造与替换
 
@@ -96,13 +96,13 @@ Core 会捕获 transport 工厂抛出的异常。小程序 client 在构造期�
 
 旧 runtime 退休后，新构造失败或构造阶段的 scope 拒绝不会复活旧 runtime。Core 绑定完成后，集成 `setup` 可以启动自身的异步 span；它完成后返回的根仍绑定新 client。根初始化可正常替换 client，但业务入口应尽早、通常在 `App()` 注册前初始化；晚初始化不能补回已发生的宿主注册和启动异常。
 
-`sdk()` 与 `appName()` 共享 `resolvePlatform()` 的同一份探测结果，宿主对象和名称一起缓存。未命中、全局 getter 暂时不可读、unknown 或降级 SDK 都不固定失败结果。无宿主时 `init()` 返回 undefined，后续显式调用或重新 `init()` 可在宿主就绪后重试，不启动轮询，也不自动创建 runtime。系统信息不缓存降级 SDK 的空对象；无宿主或小游戏入口不可读时返回的非小游戏结果也不缓存，成功判定为普通小程序的 false 仍缓存。成功的宿主与派生结果不因重复 init 或全局对象替换而全量重置，避免改变已有请求、存储与订阅的归属；这不扩展为进程内动态切换宿主。Core 不负责小程序全局对象发现，该行为由 crossPlatform 适配，回归见 [crossPlatform](test/crossPlatform.test.ts)、[platform-contracts](test/platform-contracts.realcore.test.ts)、[minigame-detect](test/minigame-detect.test.ts) 和 [kuaishou-minigame](test/kuaishou-minigame.realcore.test.ts)。
+`sdk()` 与 `appName()` 共享 `resolvePlatform()` 的同一份探测结果，宿主对象和名称一起缓存。未命中、全局 getter 暂时不可读、unknown 或降级 SDK 都不固定失败结果。无宿主时 `init()` 返回 undefined，后续显式调用或重新 `init()` 可在宿主就绪后重试，不启动轮询，也不自动创建 runtime。系统信息不缓存降级 SDK 的空对象；无宿主或小游戏入口不可读时返回的非小游戏结果也不缓存，成功判定为普通小程序的 false 仍缓存。成功的宿主与派生结果不因重复 init 或全局对象替换而全量重置，避免改变已有请求、存储与订阅的归属；这不扩展为进程内动态切换宿主。Core 不负责小程序全局对象发现，该行为由 crossPlatform 适配，回归见 [crossPlatform](test/platform/crossPlatform.test.ts)、[platform-contracts](test/platform/platform-contracts.realcore.test.ts)、[minigame-detect](test/platform/minigame-detect.test.ts) 和 [kuaishou-minigame](test/integrations/kuaishou-minigame.realcore.test.ts)。
 
 ### 集成实例与默认组合
 
 集成的公共形式是 factory，返回类型只承诺 Core `Integration`，内部清理方法不作为公共 API。集成名称直接保存在实例上，不通过 class 静态赋值初始化，避免模块求值副作用让消费端保留未使用的可选集成。每次默认装配产生独立实例；Core 的 `setupOnce()` 只负责进程级安装，`setup(client)` 与 `client.registerCleanup()` 管理实例订阅。当前 Page、Console、Network 的 `setupOnce` 有实际包装消费者，不能按方法名称判断为空代码。
 
-Core 的 `defineIntegration` 会将工厂入参写入返回实例的 `_options`，供可选的配置报告读取。小程序集成单独保存运行配置，使上层工厂组合后仍能使用默认处理器和自定义脱敏规则，见[页面面包屑回归](test/page-data-collection.realcore.test.ts)。
+Core 的 `defineIntegration` 会将工厂入参写入返回实例的 `_options`，供可选的配置报告读取。小程序集成单独保存运行配置，使上层工厂组合后仍能使用默认处理器和自定义脱敏规则，见[页面面包屑回归](test/integrations/page-data-collection.realcore.test.ts)。
 
 默认装配显式包含 `spanStreamingIntegration()`：自定义 `Client` 不会自动获得其它官方宿主 SDK 的集成组合。移除它后，业务 span 和请求 span 都不会经默认 stream 管道发送。性能 Observer 和 FPS 属于可选宿主能力，不能成为基础 HTTP tracing 的前提。
 
@@ -151,7 +151,7 @@ Performance 的 mark 分支还保留实际 delivery scope 的 active span 和业
 
 可选 Performance observer 注册失败时立即释放该 controller 的 owner，再尝试 `disconnect()`；即使宿主部分注册或解除抛错，迟到条目也不能继续读取或发送。此故障不关闭整个 client，告警输出故障也不能升级为初始化失败。宿主 `getPerformance` 只读取一次并保留 receiver，避免 getter 返回值变化影响调用。FPS 的非法分档阈值同样须在告警输出失败时回退为单档，而不影响初始化。
 
-对应回归见 [client-capture](test/client-capture.realcore.test.ts)、[producer-session](test/producer-session.realcore.test.ts)、[performance-owner](test/performance-owner.realcore.test.ts)和[span-dimensions](test/span-dimensions.realcore.test.ts)。
+对应回归见 [client-capture](test/client-capture.realcore.test.ts)、[producer-session](test/producer-session.realcore.test.ts)、[performance-owner](test/integrations/performance-owner.realcore.test.ts)和[span-dimensions](test/span-dimensions.realcore.test.ts)。
 
 ## 可选微信页面回放
 
@@ -167,7 +167,7 @@ Node-only 构建入口 `sentry-miniapp/replay-tools` 生成 WXML 类型、文字
 
 uni-app Vue 3 / Vite 在每轮 `writeBundle` 后处理最终 WXML；Taro 4 / webpack5 在公开 `processAssets` 阶段处理共享模板，以静态 mark 键和实例 sid 保持重复节点归属。两个插件缓存本轮干净输入，增量构建不重复标记，也会恢复不再依赖的模板。未知纯模板、外部插件／动态库和动态路径仍明确报错；不能静默跳过依赖或增加包装节点。
 
-Taro 插件通过 Webpack EntryPlugin 注入复用业务项目 Taro runtime 的观测器，并启用其 MutationObserver。它只同步直接文字节点（最多 256 字符）和三个隐私开关到框架渲染属性，不读页面 data、输入值或整棵节点的 textContent。每批最多处理 2000 个不同节点，重复目标合并；无法处理时保留安全缺省。这样能跟随 Taro 对文字 `v` 的细粒度更新，避免仅依赖整个子节点数组的 WXS 结果停留在初始值。原生和 uni-app 项目不安装此观测器；主 SDK、通用 Replay 产物的字节预算不变，选择 Taro 插件的应用承担相应的渲染观测与模板成本。实现接缝及证据见[框架复核记录](docs/replay-framework-adapters-review.md)。
+Taro 插件通过 Webpack EntryPlugin 注入复用业务项目 Taro runtime 的观测器，并启用其 MutationObserver。它只同步直接文字节点（最多 256 字符）和三个隐私开关到框架渲染属性，不读页面 data、输入值或整棵节点的 textContent。每批最多处理 2000 个不同节点，重复目标合并；无法处理时保留安全缺省。这样能跟随 Taro 对文字 `v` 的细粒度更新，避免仅依赖整个子节点数组的 WXS 结果停留在初始值。原生和 uni-app 项目不安装此观测器；主 SDK、通用 Replay 产物的字节预算不变，选择 Taro 插件的应用承担相应的渲染观测与模板成本。实现接缝及证据见[框架复核记录](docs/reviews/replay-framework-adapters-review.md)。
 
 后台证据目前限于 Sentry SaaS，自建 Replay 尚未验收；Core 版本基线与 Replay 接收／处理／播放能力分别验证。
 
@@ -245,7 +245,7 @@ Logs／Metrics 的属性转换发生在 `beforeSendLog`／`beforeSendMetric` 之
 
 Core `addBreadcrumb()` 写入共享 isolation scope，不会自行检查 MiniappClient 的关闭状态。client 在公开 `beforeBreadcrumb` 回调前后检查 lifetime，回调中关闭后返回的条目也丢弃；同步 finalizer 仍可记录面包屑。console 格式化在每个参数与 JSON／String 用户代码边界检查 owner 活动状态，退休后不继续读取剩余参数，但原 console 仍执行一次并保留业务语义。关闭不清空已存在的 Core 面包屑，也不改写 Scope 或复制 Core 的 breadcrumb pipeline。
 
-对应回归见 [instrumentation](test/instrumentation.test.ts)、[lifecycle-coordinator](test/lifecycle-coordinator.realcore.test.ts)、[native-session](test/native-session.realcore.test.ts)和[client-lifecycle](test/client-lifecycle.realcore.test.ts)。
+对应回归见 [instrumentation](test/instrumentation.test.ts)、[lifecycle-coordinator](test/lifecycle-coordinator.realcore.test.ts)、[native-session](test/integrations/native-session.realcore.test.ts)和[client-lifecycle](test/client-lifecycle.realcore.test.ts)。
 
 ### 原生共享监听与前后台状态
 
@@ -318,7 +318,7 @@ Core 默认 transport 将发送 Promise 拒绝记为 `network_error` client repo
 
 query 的初始化快照与身份规范化遵循 Core 的 deny 优先规则：同时存在 allow／deny 时只复制和读取 deny，忽略 allow；空 deny 与 true 等价。身份版本仍为 v3，因为其各策略表示的含义没有变化：此前混合输入被错误快照为 allow，旧缓存记录的也是 allow 身份，修复后同一输入转为 deny／true，自然触发 policy_changed；原本正确的等价 deny 缓存继续可重放。不得把旧 allow 根改挂到新 deny 身份。
 
-初始化先复制相关配置和数组供默认集成使用，Client 再保存自身快照；Core 构造 transport 时只装配 store 代理，super 完成并得到 Core 的已解析采集策略与 SDK IP 设置后，同步创建真实 store，再开放 init runtime。这样默认值仍由 Core 维护，不复制解析算法；不支持原地修改选项作为动态配置 API。现有 store 先校验身份并提交删除再交付重放；不兼容根删除失败则不交付、记录 storage_error 并退到受限内存，不报告未提交的丢弃，也不声称磁盘已擦除。恢复旧策略时残留可能再次匹配。回归见 [cache-privacy](test/cache-privacy.realcore.test.ts)。
+初始化先复制相关配置和数组供默认集成使用，Client 再保存自身快照；Core 构造 transport 时只装配 store 代理，super 完成并得到 Core 的已解析采集策略与 SDK IP 设置后，同步创建真实 store，再开放 init runtime。这样默认值仍由 Core 维护，不复制解析算法；不支持原地修改选项作为动态配置 API。现有 store 先校验身份并提交删除再交付重放；不兼容根删除失败则不交付、记录 storage_error 并退到受限内存，不报告未提交的丢弃，也不声称磁盘已擦除。恢复旧策略时残留可能再次匹配。回归见 [cache-privacy](test/transports/cache-privacy.realcore.test.ts)。
 
 typed records 保存目标／策略身份、最初 `createdAt` 和编码后的 envelope；重试保持记录身份与最初时间，按当前配置的 TTL 裁剪，不续期。Storage 不可用时可降级内存，不能承诺跨进程保留；读取重放记录必须先提交删除，再交付 transport。提交删除后中断仍可能丢失，重试也可能重复，故整体为 best-effort，不保证 durable ACK 或恰好一次。client reports 与明确不支持的 binary 请求不进入离线缓存。
 
@@ -326,7 +326,7 @@ store.shift 的 Promise 交付后再检查 owner，并用 WeakSet 标识重放 e
 
 SDK 自请求通过 [requestMarker.ts](src/transports/requestMarker.ts)识别，并配合 DSN／tunnel 目标检查跳过业务请求观测，避免上报再次触发上报。应保留标记在外层复制 options、缺少或残缺 `URL` 能力时的消费回归；不能仅靠 URL 字符串猜测所有自请求。
 
-对应回归见 [platform-contracts](test/platform-contracts.realcore.test.ts)、[system-info](test/system-info.realcore.test.ts)、[networkbreadcrumbs](test/networkbreadcrumbs.realcore.test.ts)、[binary-transport](test/binary-transport.realcore.test.ts)、[consent-owner](test/consent-owner.realcore.test.ts)、[offline](test/offline.realcore.test.ts)和[envelope-codec](test/envelope-codec.realcore.test.ts)。故障语义的用户说明见[可靠性与隐私](website/guide/reliability-and-privacy.md)。
+对应回归见 [platform-contracts](test/platform/platform-contracts.realcore.test.ts)、[system-info](test/platform/system-info.realcore.test.ts)、[networkbreadcrumbs](test/integrations/networkbreadcrumbs.realcore.test.ts)、[binary-transport](test/transports/binary-transport.realcore.test.ts)、[consent-owner](test/consent-owner.realcore.test.ts)、[offline](test/transports/offline.realcore.test.ts)和[envelope-codec](test/transports/envelope-codec.realcore.test.ts)。故障语义的用户说明见[可靠性与隐私](website/guide/reliability-and-privacy.md)。
 
 ## 7. Core 的受控接缝与演进条件
 
@@ -334,10 +334,10 @@ SDK 自请求通过 [requestMarker.ts](src/transports/requestMarker.ts)识别，
 
 | 接缝                                    | 为什么保留                                                                                                                                  | 回归与移除条件                                                                                                                                                                               |
 | --------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `MiniappClient._updateSessions` 和 `_canErrorChangeSessions` | 用采集时的会话决定是否更新，空快照阻止新会话触发未采样事件的过滤。状态变更交给 Core 的 `_updateSessionFromEvent` | [client-capture](test/client-capture.realcore.test.ts)、[session](test/session.test.ts) 覆盖异步替换、并发、采样和空会话。Core 提供等价的采集时关联后移除 |
+| `MiniappClient._updateSessions` 和 `_canErrorChangeSessions` | 用采集时的会话决定是否更新，空快照阻止新会话触发未采样事件的过滤。状态变更交给 Core 的 `_updateSessionFromEvent` | [client-capture](test/client-capture.realcore.test.ts)、[session](test/integrations/session.test.ts) 覆盖异步替换、并发、采样和空会话。Core 提供等价的采集时关联后移除 |
 | `MiniappClient._isClientDoneProcessing` | 在有限 Core tick 之间检查 dispose，取消无期限 processing 等待。显式关闭时在处理结束后、transport.flush 前补交丢弃统计，避免重复调用公开 flush 和业务 hooks | [client-lifecycle](test/client-lifecycle.realcore.test.ts) 和 [client-reports](test/client-reports.realcore.test.ts) 覆盖取消、预算与补报。Core 提供可取消等待和等价的报告时机后移除                                                 |
-| `_unhandledSessionStatus = 'unhandled'` | JS 未处理异常不能作为宿主进程崩溃证据                                                                                                       | [session.realcore](test/session.realcore.test.ts)：错误状态与单次终态；Core 有等价公开宿主配置后替换                                                                                         |
-| `coreCompat.filterKeyValueData`         | 唯一生产入口重导出 `_INTERNAL_filterKeyValueData`，过滤算法与 Core 保持一致，不复制内置敏感名单或放行 fallback                              | [data-collection](test/data-collection.test.ts)、[page-data-collection](test/page-data-collection.realcore.test.ts)：键值／URL／JSON／form 和最终 payload；公开过滤 API 可表达同等契约后迁移 |
+| `_unhandledSessionStatus = 'unhandled'` | JS 未处理异常不能作为宿主进程崩溃证据                                                                                                       | [session.realcore](test/integrations/session.realcore.test.ts)：错误状态与单次终态；Core 有等价公开宿主配置后替换                                                                                         |
+| `coreCompat.filterKeyValueData`         | 唯一生产入口重导出 `_INTERNAL_filterKeyValueData`，过滤算法与 Core 保持一致，不复制内置敏感名单或放行 fallback                              | [data-collection](test/data-collection.test.ts)、[page-data-collection](test/integrations/page-data-collection.realcore.test.ts)：键值／URL／JSON／form 和最终 payload；公开过滤 API 可表达同等契约后迁移 |
 
 UTF-8 编码与字节预算共用 `coreCompat` 的标量转换，TextEncoder 不可用时通过 Core 公开 singleton 注册编码回退；不修改 Core 私有队列或 hooks。client reports 使用 SDK 自有 Map 和公开 recorder／envelope 入口，不读写 `_outcomes` 或调用 `_flushOutcomes`。
 
@@ -353,7 +353,7 @@ UTF-8 编码与字节预算共用 `coreCompat` 的标量转换，TextEncoder 不
 
 升级 Core 必须阅读候选源码的签名、调用顺序和实现差异，检查上述接缝、公开 hook、stream 格式、offline 行为与编码契约，并运行真实 Core 和实际发布包回归。类型检查通过不能替代行为验证；调整精确依赖和结论应一并写入升级 PR。
 
-重新初始化时先退休旧 MiniappClient，再通过公开 Scope API 解除仍指向它的当前绑定；旧实例继续通过自己的 scope 排空。这避免 Core 将已退休实例当作活动 client，不依赖 Core 的私有关闭标记。顶层 close 的解除绑定由 Core 负责，实例 close／dispose 只负责自己的资源。具体版本差异与证据见 [Core 11.6 升级复核](docs/core-11.6-review.md)。
+重新初始化时先退休旧 MiniappClient，再通过公开 Scope API 解除仍指向它的当前绑定；旧实例继续通过自己的 scope 排空。这避免 Core 将已退休实例当作活动 client，不依赖 Core 的私有关闭标记。顶层 close 的解除绑定由 Core 负责，实例 close／dispose 只负责自己的资源。具体版本差异与证据见 [Core 11.6 升级复核](docs/reviews/core-11.6-review.md)。
 
 ## 8. 构建、映射与发布的职责关系
 

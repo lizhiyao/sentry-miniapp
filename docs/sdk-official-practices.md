@@ -2,7 +2,7 @@
 
 本文面向维护者，记录对官方 Browser、Node、Deno、Cloudflare SDK 的源码对照。上游基线固定为 `11.4.0`，提交 [`7f13c61336918fd727f473faa341b9a24f23718e`](https://github.com/getsentry/sentry-javascript/commit/7f13c61336918fd727f473faa341b9a24f23718e)，不以最新官网说明推断该版本行为。
 
-本文描述当前源码的选择及其理由；依赖版本以 [package.json](../package.json) 为准。Session 选择时序和 CollectBehavior 优先级按固定 Core `11.13.0` 的实现复核，见下文对应取舍。职责边界见 [ARCHITECTURE](../ARCHITECTURE.md)，历史专项复现与验证见 [发布后审查](core-v11-postrelease-review.md)，2.3.1 的正式发布来源与产物验收见 [2.3.1 发布复核](release-2.3.1-review.md)。
+本文描述当前源码的选择及其理由；依赖版本以 [package.json](../package.json) 为准。Session 选择时序和 CollectBehavior 优先级按固定 Core `11.13.0` 的实现复核，见下文对应取舍。职责边界见 [ARCHITECTURE](../ARCHITECTURE.md)，历史专项复现与验证见 [发布后审查](reviews/core-v11-postrelease-review.md)，2.3.1 的正式发布来源与产物验收见 [2.3.1 发布复核](reviews/release-2.3.1-review.md)。
 
 ## 已采用的共同做法
 
@@ -22,13 +22,13 @@ Core fetch 与 Browser XHR 在 HTTP span 被 `ignoreSpans` 忽略、且存在活
 
 请求已有 `sentry-trace` 或 `traceparent` 时，由调用方管理整组传播头，SDK 不补入本地 trace 的 baggage 或另一种 trace 标识；本地 HTTP span 和面包屑继续采集。这里借鉴 [Browser XHR 遇到已有 sentry-trace 时整体跳过注入](https://github.com/getsentry/sentry-javascript/blob/11.4.0/packages/browser/src/tracing/request.ts#L418-L423)，并把相同保护应用于 W3C 标识。[Core fetch](https://github.com/getsentry/sentry-javascript/blob/11.4.0/packages/core/src/fetch.ts#L204-L277) 则按单个字段保留和补齐，不能宣称两者采用同一语义。小程序请求使用 `header`／`headers` 对象，按头名不区分大小写识别人工传播；这个适配避免同一个请求混用不同 trace 的标识与采样上下文，不新增浏览器 Headers／Request 前提。
 
-实现及回归见 [NetworkBreadcrumbs](../src/integrations/networkbreadcrumbs.ts)、[真实 Core 请求测试](../test/networkbreadcrumbs.realcore.test.ts)。
+实现及回归见 [NetworkBreadcrumbs](../src/integrations/networkbreadcrumbs.ts)、[真实 Core 请求测试](../test/integrations/networkbreadcrumbs.realcore.test.ts)。
 
 ## 未处理 Promise 拒绝的来源
 
 [Browser 全局拒绝监听](https://github.com/getsentry/sentry-javascript/blob/7f13c61336918fd727f473faa341b9a24f23718e/packages/browser/src/integrations/globalhandlers.ts#L76-L98)区分原始值和对象；其[原始值事件](https://github.com/getsentry/sentry-javascript/blob/7f13c61336918fd727f473faa341b9a24f23718e/packages/browser/src/integrations/globalhandlers.ts#L134-L146)使用 `UnhandledRejection`、显式 String 转换，不伪造来源 stack。本项目在宿主 `onUnhandledRejection` 入口采用相同事件形态，并标记 synthetic、保留 `hint.originalException`；真实 Error 和对象继续由 Core `captureException` 构建。最小事件通过公开 `captureEvent` 进入同一 Core pipeline，不复制 Browser eventbuilder 或改变主动 `captureException` 的语义。
 
-回归见 [GlobalHandlers 真实 Core 事件](../test/globalhandlers.realcore.test.ts)与[实际包入口的异常来源检查](../scripts/internal/check-package-behavior.mjs)。
+回归见 [GlobalHandlers 真实 Core 事件](../test/integrations/globalhandlers.realcore.test.ts)与[实际包入口的异常来源检查](../scripts/internal/check-package-behavior.mjs)。
 
 ## 宿主异常身份与字段降级
 
@@ -36,7 +36,7 @@ Browser 的[异常构建入口](https://github.com/getsentry/sentry-javascript/b
 
 小程序 `onError` 还会提供字符串／结构化宿主报告。适配层独立、单次读取可用字段，字段 getter 失败时保留另一字段，缺来源时不附加监听器 stack；这属于本项目的宿主降级，不能描述为所有官方 SDK 对不可读 Error 的保证。`onUnhandledRejection` 的 promise 仅是可选诊断 hint，其读取失败不改变可用 reason 的捕获路径。没有可读 reason 的非法回调仍由宿主守卫隔离。
 
-过滤、processors、`beforeSend`、Session 更新和采样继续采用 Core 顺序。同步及异步 callback 抛错由 Core 的 [safeCallback](https://github.com/getsentry/sentry-javascript/blob/7f13c61336918fd727f473faa341b9a24f23718e/packages/core/src/utils/safeCallback.ts)处理并记录 `callback_error`，不在平台监听器中新增统计或 Session 算法。回归见 [真实报告／Session 检查](../test/client-reports.realcore.test.ts)与[原生 Session 入口](../test/session.realcore.test.ts)。
+过滤、processors、`beforeSend`、Session 更新和采样继续采用 Core 顺序。同步及异步 callback 抛错由 Core 的 [safeCallback](https://github.com/getsentry/sentry-javascript/blob/7f13c61336918fd727f473faa341b9a24f23718e/packages/core/src/utils/safeCallback.ts)处理并记录 `callback_error`，不在平台监听器中新增统计或 Session 算法。回归见 [真实报告／Session 检查](../test/client-reports.realcore.test.ts)与[原生 Session 入口](../test/integrations/session.realcore.test.ts)。
 
 ## IP 推断与采集策略
 
@@ -56,7 +56,7 @@ Proxy 和 Reflect 需分别检测。[微信小游戏官方文档](https://develo
 
 原函数调用使用 `Function.prototype.apply.call`，既不要求 Reflect.apply，也不会被宿主函数自有的 `apply` 扩展遮蔽。只有 Proxy 和 Reflect.get 都可用时才安装透明代理，并持有安装时的 get 方法以保留 accessor receiver。缺少任一能力时，普通函数回退调用包装，带扩展成员或不可检查的函数保留原样并跳过自动观测。请求字段枚举在 Reflect.ownKeys 不可用时通过 Object 的自有字符串／Symbol API 完成。SDK 不安装全局 Reflect／Proxy polyfill。
 
-回归见 [instrumentation](../test/instrumentation.test.ts)、[跨端契约](../test/platform-contracts.realcore.test.ts)、[实际安装包消费](../scripts/internal/check-package-consumers.mjs)。模拟能力缺失验证降级行为，不等同于证明所有设备可用。
+回归见 [instrumentation](../test/instrumentation.test.ts)、[跨端契约](../test/platform/platform-contracts.realcore.test.ts)、[实际安装包消费](../scripts/internal/check-package-consumers.mjs)。模拟能力缺失验证降级行为，不等同于证明所有设备可用。
 
 ## 标准运行时与编码适配
 
@@ -66,7 +66,7 @@ Proxy 和 Reflect 需分别检测。[微信小游戏官方文档](https://develo
 
 官方 React Native SDK 也通过 Core 的公开编码接缝选择宿主 encoder 或 UTF-8 回退，[见编码适配](https://github.com/getsentry/sentry-react-native/blob/main/packages/core/src/js/transports/encodePolyfill.ts)。core-js 不覆盖 TextEncoder；字节预算长度计算也不应分配完整编码结果。本项目保留共用的 UTF-8 标量适配，检测构造、返回 bytes 和中文／补充平面字符／孤立 surrogate 的编码；构造器存在但不可用时注册回退，既保留已有 singleton，也不覆盖全局 TextEncoder。二进制编码可用不等于宿主请求支持二进制 body，平台默认发送能力和显式配置继续由 transport 负责。
 
-回归覆盖真实 Core 字节、flush 的成功／失败／dispose，以及实际 tarball 的入口安装顺序、待完成宿主请求和能力缺失组合。构建体积和受控复现记录放在[发布后审查](core-v11-postrelease-review.md)，接入文档只说明用户需要知道的支持边界。
+回归覆盖真实 Core 字节、flush 的成功／失败／dispose，以及实际 tarball 的入口安装顺序、待完成宿主请求和能力缺失组合。构建体积和受控复现记录放在[发布后审查](reviews/core-v11-postrelease-review.md)，接入文档只说明用户需要知道的支持边界。
 
 ## 生命周期和晚到批次
 
@@ -93,7 +93,7 @@ Core [`sendEnvelope`／`flush`](https://github.com/getsentry/sentry-javascript/b
 - **保留业务 span 层级。** Browser 默认 `parentSpanIsAlwaysRootSpan: true`；本项目默认保留直接父子关系，不把 `root → child → grandchild` 扁平化为全部挂 root。[Browser 默认值](https://github.com/getsentry/sentry-javascript/blob/7f13c61336918fd727f473faa341b9a24f23718e/packages/browser/src/client.ts#L203-L212)、[Core 选父逻辑](https://github.com/getsentry/sentry-javascript/blob/7f13c61336918fd727f473faa341b9a24f23718e/packages/core/src/tracing/trace.ts#L603-L614)。
 - **SDK metadata 使用本项目身份。** 官方 `applySdkMetadata` 默认构造 `@sentry/*` 包名并使用 Core 的版本；本项目独立发布，必须保留 `sentry.javascript.miniapp`、`npm:sentry-miniapp` 和自身版本，不能直接套用。[官方 helper](https://github.com/getsentry/sentry-javascript/blob/7f13c61336918fd727f473faa341b9a24f23718e/packages/core/src/utils/sdkMetadata.ts#L17-L27)、[本项目 metadata](../src/client.ts)。
 - **protected 接缝按必要性判断。** [Core 的 `_processEvent`](https://github.com/getsentry/sentry-javascript/blob/11.13.0/packages/core/src/client.ts) 在等待 processors／`beforeSend` 前选定 Session，普通异步链路不需要 SDK 再实现一次选择算法。SDK 保留的接缝负责更早的操作捕获引用，尤其是“业务调用前没有 Session，调用中新建了 Session”的明确空值；Core 后续的 current／isolation 查找不能表达该边界。Session 错误状态更新继续委托 `super`。同版本 processing poll 没有公开取消入口，因此仍需在 dispose 后结束无期限等待。官方 Node 也保留 protected `_setupIntegrations` 适配，[见实现](https://github.com/getsentry/sentry-javascript/blob/7f13c61336918fd727f473faa341b9a24f23718e/packages/node/src/sdk/client.ts#L213-L220)。本项目的理由、回归和移除条件统一维护在 [ARCHITECTURE](../ARCHITECTURE.md)。
-- **隐私快照不改变 Core 过滤语义。** [Core 的键值过滤](https://github.com/getsentry/sentry-javascript/blob/11.13.0/packages/core/src/utils/data-collection/filterKeyValueData.ts) 对同时带 allow／deny 的输入采用 deny 优先。SDK 的 query 快照与缓存身份只读取并复制生效的 deny，忽略 allow；空 deny 与 true 等价，内置敏感片段仍过滤。回归对照 Core 的实际输出，并验证页面最终 envelope、真实 URL 采集、等价策略重放和旧 allow 身份失效，见 [page-data-collection](../test/page-data-collection.realcore.test.ts) 与 [cache-privacy](../test/cache-privacy.realcore.test.ts)。
+- **隐私快照不改变 Core 过滤语义。** [Core 的键值过滤](https://github.com/getsentry/sentry-javascript/blob/11.13.0/packages/core/src/utils/data-collection/filterKeyValueData.ts) 对同时带 allow／deny 的输入采用 deny 优先。SDK 的 query 快照与缓存身份只读取并复制生效的 deny，忽略 allow；空 deny 与 true 等价，内置敏感片段仍过滤。回归对照 Core 的实际输出，并验证页面最终 envelope、真实 URL 采集、等价策略重放和旧 allow 身份失效，见 [page-data-collection](../test/integrations/page-data-collection.realcore.test.ts) 与 [cache-privacy](../test/transports/cache-privacy.realcore.test.ts)。
 
 ## 演进所需的证据
 

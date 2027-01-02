@@ -4,7 +4,7 @@
 [![npm download](https://img.shields.io/npm/dm/sentry-miniapp)](https://www.npmjs.com/package/sentry-miniapp)
 [![github forks](https://img.shields.io/github/forks/lizhiyao/sentry-miniapp?style=social)](https://github.com/lizhiyao/sentry-miniapp/network/members)
 [![github stars](https://img.shields.io/github/stars/lizhiyao/sentry-miniapp?style=social)](https://github.com/lizhiyao/sentry-miniapp/stargazers)
-![test coverage](https://img.shields.io/badge/test%20coverage-98.5%25%2B-brightgreen.svg)
+![test coverage](https://img.shields.io/badge/test%20coverage-98.7%25%2B-brightgreen.svg)
 [![Sentry Community SDK](https://img.shields.io/badge/Sentry-Community%20SDK-362d59?logo=sentry)](https://docs.sentry.io/platforms/#sdks-supported-by-our-community)
 [![license](https://img.shields.io/github/license/lizhiyao/sentry-miniapp)](./LICENSE)
 [![文档站 docs](https://img.shields.io/badge/docs-sentry--miniapp.pages.dev-3eaf7c?logo=readthedocs&logoColor=white)](https://sentry-miniapp.pages.dev/)
@@ -122,6 +122,12 @@ npx --yes degit lizhiyao/sentry-miniapp/.agents/skills/sentry-miniapp-sdk .agent
 | 排查没有事件、自动捕获、追踪或隐私同意问题 | [常见问题](https://sentry-miniapp.pages.dev/guide/faq) |
 | 查看版本历史与每次发布内容 | [GitHub Releases](https://github.com/lizhiyao/sentry-miniapp/releases) |
 | 参与开发或贡献 | [架构文档](https://github.com/lizhiyao/sentry-miniapp/blob/master/ARCHITECTURE.md) / [开发指南](https://github.com/lizhiyao/sentry-miniapp/blob/master/DEVELOPMENT.md) / [贡献指南](https://github.com/lizhiyao/sentry-miniapp/blob/master/CONTRIBUTING.md) |
+
+---
+
+## 隐私策略变更与本地缓存
+
+SDK 管理的离线缓存与隐私同意缓存只会在等价的有效隐私策略下补发。重新初始化时，如果请求 query／body 采集、敏感字段键名或用户／IP 策略发生变化，不兼容的历史缓存会被丢弃（包括策略放宽时）。自定义 hook、集成插件或页面回放隐私配置变化时，请更新稳定的 `cachePrivacyVersion`。旧版 v2 缓存会在首次读取时保守丢弃；如果删除失败，当前策略仍会阻止补发，但无法保证磁盘已彻底擦除。详见[缓存失效规则](https://sentry-miniapp.pages.dev/guide/reliability-and-privacy#配置变化后-哪些历史缓存会失效)。
 
 ---
 
