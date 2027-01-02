@@ -61,7 +61,9 @@ main().catch(error => { console.error(error); process.exitCode = 1; });
         },
       },
     });
-    const outputs = (Array.isArray(result) ? result : [result]).flatMap((item) => item.output);
+    const outputs = (Array.isArray(result) ? result : [result]).flatMap((item) =>
+      'output' in item ? item.output : [],
+    );
     const chunk = outputs.find((item) => item.type === 'chunk' && item.isEntry);
     assert.ok(chunk, 'Consumer build did not produce an entry');
     assert.equal(chunk.code.includes('PerformanceAPI'), withPerformance);

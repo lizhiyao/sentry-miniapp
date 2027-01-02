@@ -152,7 +152,7 @@ export class MinigameIntegration implements Integration {
     if (!owner?.isActive()) return;
     let raf: Function;
     try {
-      const request = (globalThis as any).requestAnimationFrame;
+      const request = (globalThis as Record<string, unknown>)['requestAnimationFrame'];
       if (typeof request !== 'function') return;
       raf = request;
     } catch (_error) {
@@ -160,7 +160,7 @@ export class MinigameIntegration implements Integration {
     }
     if (!owner.isActive()) return;
     try {
-      const cancel = (globalThis as any).cancelAnimationFrame;
+      const cancel = (globalThis as Record<string, unknown>)['cancelAnimationFrame'];
       if (owner.isActive() && typeof cancel === 'function') this._cancelFrame = cancel;
     } catch (_error) {
       /* 可选取消能力不可读时，迟到帧仍由 owner 门禁拒绝。 */
@@ -204,8 +204,8 @@ export class MinigameIntegration implements Integration {
             attributes: automaticSpanAttributes(
               this._client,
               {
-                'minigame.scene': this._minigameContext.scene as any,
-                'minigame.path': this._minigameContext.path as any,
+                'minigame.scene': this._minigameContext.scene as string | number | undefined,
+                'minigame.path': this._minigameContext.path as string | undefined,
                 'minigame.init_to_first_frame_ms': initToFirstFrameMs,
               },
               false,

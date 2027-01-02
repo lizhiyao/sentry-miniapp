@@ -25,7 +25,10 @@ export class NetworkStatusIntegration implements Integration {
       getClient() === owner &&
       owner.getOptions().enabled !== false &&
       (!lifetime || lifetime.canCollectAutomatic());
-    const collect = (res: any, changed: boolean): void => {
+    const collect = (
+      res: { networkType?: string; isConnected?: boolean },
+      changed: boolean,
+    ): void => {
       if (!isActive() || (!changed && observedChange)) return;
       withTelemetryCritical(() => {
         try {
@@ -53,7 +56,8 @@ export class NetworkStatusIntegration implements Integration {
         }
       });
     };
-    const handler = (res: any): void => collect(res, true);
+    const handler = (res: { networkType?: string; isConnected?: boolean }): void =>
+      collect(res, true);
     const cleanup = (): void => {
       const held = owner;
       if (!held) return;
@@ -73,7 +77,9 @@ export class NetworkStatusIntegration implements Integration {
     source = sdk();
     try {
       if (typeof source?.getNetworkType === 'function')
-        source.getNetworkType({ success: (res: any) => collect(res, false) });
+        source.getNetworkType({
+          success: (res: { networkType?: string; isConnected?: boolean }) => collect(res, false),
+        });
     } catch (_error) {
       /* 一个能力不可用不阻断另一个监听。 */
     }

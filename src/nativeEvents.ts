@@ -1,6 +1,6 @@
 /** 宿主监听属于事件源；client 仅持有可删除的订阅。 */
 interface Subscriber {
-  handler?: ((...args: any[]) => void) | undefined;
+  handler?: ((...args: never[]) => void) | undefined;
   isActive?: (() => boolean) | undefined;
 }
 interface NativeEventChannel {
@@ -8,7 +8,7 @@ interface NativeEventChannel {
   onKey: string;
   offKey: string;
   subscribers: Set<Subscriber>;
-  listener?: ((...args: any[]) => void) | undefined;
+  listener?: ((...args: unknown[]) => void) | undefined;
   installing: boolean;
   detaching: boolean;
   registered: boolean;
@@ -80,7 +80,7 @@ function installChannel(channel: NativeEventChannel): void {
   try {
     const on = (channel.host as Record<string, unknown>)[channel.onKey];
     if (typeof on !== 'function' || !channel.subscribers.size) return;
-    const listener = (...args: any[]): void => {
+    const listener = (...args: unknown[]): void => {
       if (channel.listener !== listener) return;
       // 空通道也观察方向；client 退休或暂停采集不代表宿主已回到前台。
       channel.lastDelivery = ++deliverySequence;
@@ -89,7 +89,8 @@ function installChannel(channel: NativeEventChannel): void {
       const snapshot = [...channel.subscribers].filter(subscriberActive);
       for (const subscriber of snapshot) {
         try {
-          if (subscriberActive(subscriber)) subscriber.handler?.(...args);
+          if (subscriberActive(subscriber))
+            (subscriber.handler as ((...eventArgs: unknown[]) => void) | undefined)?.(...args);
         } catch (_error) {
           /* 一个处理器失败不影响其他订阅者或宿主业务。 */
         }
@@ -124,7 +125,7 @@ export function subscribeNativeEvent(
   host: object | null | undefined,
   onKey: string,
   offKey: string,
-  handler: (...args: any[]) => void,
+  handler: (...args: never[]) => void,
   isActive: () => boolean,
   retainStop: (stop: () => void) => void,
 ): boolean {

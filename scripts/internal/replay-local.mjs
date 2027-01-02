@@ -6,7 +6,7 @@ import { fileURLToPath } from 'node:url';
 import { MAX_FILE_BYTES, parseRecording } from './replay-local/recording.mjs';
 
 const assets = new URL('./replay-local/', import.meta.url);
-export async function startReplayLocal({ port = 8771, file } = {}) {
+export async function startReplayLocal({ port = 8771, file = undefined } = {}) {
   const rrweb = dirname(createRequire(import.meta.url).resolve('@rrweb/replay'));
   let recording;
   if (file) {
@@ -24,6 +24,11 @@ export async function startReplayLocal({ port = 8771, file } = {}) {
   ]);
   const server = createServer(async (req, res) => {
     const address = server.address();
+    if (!address || typeof address === 'string') {
+      res.writeHead(500);
+      res.end('服务器地址不可用');
+      return;
+    }
     const hosts = [`127.0.0.1:${address.port}`, `localhost:${address.port}`];
     res.setHeader('Cache-Control', 'no-store');
     res.setHeader('X-Content-Type-Options', 'nosniff');
@@ -67,7 +72,7 @@ export async function startReplayLocal({ port = 8771, file } = {}) {
   });
   await new Promise((resolve, reject) => {
     server.once('error', reject);
-    server.listen(port, '127.0.0.1', resolve);
+    server.listen(port, '127.0.0.1', () => resolve(undefined));
   });
   return server;
 }
@@ -85,9 +90,9 @@ if (process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.ur
       } else throw new Error('用法：yarn replay:local [--file 录制.json] [--port 8771]');
     }
     const server = await startReplayLocal(options);
-    console.log(
-      `本地回放验证：http://127.0.0.1:${server.address().port}/\n不上传 Sentry；Ctrl+C 停止。`,
-    );
+    const addr = server.address();
+    const boundPort = addr && typeof addr !== 'string' ? addr.port : (options.port ?? 8771);
+    console.log(`本地回放验证：http://127.0.0.1:${boundPort}/\n不上传 Sentry；Ctrl+C 停止。`);
   } catch (error) {
     console.error(error.message);
     process.exitCode = 1;

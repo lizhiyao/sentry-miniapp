@@ -2,35 +2,39 @@ import { captureException, withScope } from '@sentry/core';
 import type { WrappedFunction } from '@sentry/core';
 import type { OwnerToken } from './owner';
 
+type SentryMarkedFunction = WrappedFunction & { __sentry__?: boolean };
+
 /**
  * 包装函数以捕获异常
  */
-export function wrap(
-  fn: WrappedFunction,
+export function wrap<T extends WrappedFunction = WrappedFunction>(
+  fn: T,
   options: {
     mechanism?: {
-      data?: Record<string, any>;
+      data?: Record<string, string | boolean>;
       handled?: boolean;
       type?: string;
     };
   } = {},
   owner?: OwnerToken,
   finish?: () => void,
-): any {
+): T {
   if (typeof fn !== 'function') {
     return fn;
   }
 
+  let target: WrappedFunction = fn;
+  const marked = fn as SentryMarkedFunction;
   try {
     // We don't wanna wrap it twice
     if (owner) {
       // 每次调度有独立 owner；不能沿用原函数上的首次绑定。
-      if ((fn as any).__sentry__ && typeof fn.__sentry_original__ === 'function') {
-        fn = fn.__sentry_original__;
+      if (marked.__sentry__ && typeof fn.__sentry_original__ === 'function') {
+        target = fn.__sentry_original__;
       }
     } else {
-      if ((fn as any).__sentry__) return fn;
-      if (fn.__sentry_wrapped__) return fn.__sentry_wrapped__;
+      if (marked.__sentry__) return fn;
+      if (fn.__sentry_wrapped__) return fn.__sentry_wrapped__ as T;
     }
   } catch (_e) {
     // Just accessing custom props in some environments
@@ -39,9 +43,9 @@ export function wrap(
     if (!owner) return fn;
   }
 
-  const sentryWrapped: WrappedFunction = function (this: any, ...args: any[]): any {
+  const sentryWrapped: WrappedFunction = function (this: unknown, ...args: unknown[]): unknown {
     try {
-      return Function.prototype.apply.call(fn, this, args);
+      return Function.prototype.apply.call(target, this, args);
     } catch (ex) {
       const capture = (): void => {
         // 用 withScope 临时 fork 一个 scope：事件处理器只作用于本次 captureException，用完即弃。
@@ -77,9 +81,11 @@ export function wrap(
 
   // Accessing some objects may throw
   try {
-    for (const property in fn) {
-      if (Object.prototype.hasOwnProperty.call(fn, property)) {
-        (sentryWrapped as any)[property] = (fn as any)[property];
+    const srcProps = target as unknown as Record<string, unknown>;
+    const dstProps = sentryWrapped as unknown as Record<string, unknown>;
+    for (const property in target) {
+      if (Object.prototype.hasOwnProperty.call(target, property)) {
+        dstProps[property] = srcProps[property];
       }
     }
   } catch (_oO) {
@@ -87,11 +93,11 @@ export function wrap(
   }
 
   try {
-    if (owner) sentryWrapped.prototype = fn.prototype;
+    if (owner) sentryWrapped.prototype = target.prototype;
     else {
-      fn.prototype = fn.prototype || {};
-      sentryWrapped.prototype = fn.prototype;
-      Object.defineProperty(fn, '__sentry_wrapped__', {
+      target.prototype = target.prototype || {};
+      sentryWrapped.prototype = target.prototype;
+      Object.defineProperty(target, '__sentry_wrapped__', {
         enumerable: false,
         value: sentryWrapped,
       });
@@ -108,7 +114,7 @@ export function wrap(
     },
     __sentry_original__: {
       enumerable: false,
-      value: fn,
+      value: target,
     },
   });
 
@@ -118,7 +124,7 @@ export function wrap(
     if (descriptor.configurable) {
       Object.defineProperty(sentryWrapped, 'name', {
         get(): string {
-          return fn.name;
+          return target.name;
         },
       });
     }
@@ -126,7 +132,7 @@ export function wrap(
     // no-empty
   }
 
-  return sentryWrapped;
+  return sentryWrapped as T;
 }
 
 const ERROR_TYPE_PREFIX =
@@ -251,9 +257,10 @@ export function getErrorDetails(value: unknown): ErrorDetails | undefined {
 /**
  * 安全地提取函数名称
  */
-export function getFunctionName(fn: any): string {
+export function getFunctionName(fn: unknown): string {
   try {
-    return (fn && fn.name) || '<anonymous>';
+    const name = (fn as { name?: unknown } | null | undefined)?.name;
+    return typeof name === 'string' && name ? name : '<anonymous>';
   } catch (_e) {
     return '<anonymous>';
   }
@@ -268,9 +275,9 @@ export interface FillResult {
 }
 
 function replacePropertyValue(
-  source: { [key: string]: any },
+  source: Record<string, unknown>,
   name: string,
-  value: any,
+  value: unknown,
   enumerable: boolean,
 ): boolean {
   try {
@@ -295,9 +302,9 @@ function replacePropertyValue(
 }
 
 export function fill(
-  source: { [key: string]: any },
+  source: Record<string, unknown>,
   name: string,
-  replacementFactory: (...args: any[]) => any,
+  replacementFactory: (original: Function) => unknown,
 ): FillResult | undefined {
   try {
     if (!(name in source)) return undefined;
@@ -316,9 +323,9 @@ export function fill(
   } catch (_e) {
     // 宿主代理可能不允许读取 descriptor；仍可继续尝试普通赋值。
   }
-  let original: () => any;
+  let original: unknown;
   try {
-    original = source[name] as () => any;
+    original = source[name];
   } catch (_e) {
     // 无法安全读取原值时不能建立可恢复的包装。
     return undefined;

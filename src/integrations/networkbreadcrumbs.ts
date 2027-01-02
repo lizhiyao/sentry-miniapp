@@ -35,7 +35,7 @@ interface RequestCallbackContext {
   requestOptions: Record<PropertyKey, unknown>;
   url: string;
   startTime: number;
-  breadcrumbData: Record<string, any>;
+  breadcrumbData: Record<string, unknown>;
   traceResponseBody: boolean;
   maxBodyBytes: number;
   sensitiveKeys: string[];
@@ -47,7 +47,7 @@ interface RequestCallbackContext {
 }
 
 function attachBodyToBreadcrumb(
-  breadcrumbData: Record<string, any>,
+  breadcrumbData: Record<string, unknown>,
   kind: 'request' | 'response',
   payload: unknown,
   headerContainer: Record<string, unknown>,
@@ -89,9 +89,9 @@ function wrapRequestCallbacks(ctx: RequestCallbackContext): void {
   const originalFail = requestOptions['fail'];
   const originalComplete = requestOptions['complete'];
 
-  requestOptions['success'] = function (this: any, ...args: any[]) {
+  requestOptions['success'] = function (this: unknown, ...args: unknown[]) {
     observe(() => {
-      const res = args[0] || {};
+      const res = (args[0] || {}) as Record<string, unknown>;
       const statusCode = getResponseStatusCode(res, ensureActive);
       const duration = Date.now() - startTime;
       breadcrumbData['status_code'] = statusCode;
@@ -104,7 +104,7 @@ function wrapRequestCallbacks(ctx: RequestCallbackContext): void {
       if (!owner.isActive()) return;
       if (traceResponseBody && !shouldDenyBodyUrl(url)) {
         try {
-          const data = res.data;
+          const data = res['data'];
           ensureActive();
           if (data) {
             attachBodyToBreadcrumb(
@@ -133,13 +133,13 @@ function wrapRequestCallbacks(ctx: RequestCallbackContext): void {
       return Function.prototype.apply.call(originalSuccess, this, args);
   };
 
-  requestOptions['fail'] = function (this: any, ...args: any[]) {
+  requestOptions['fail'] = function (this: unknown, ...args: unknown[]) {
     observe(() => {
-      const err = args[0] || {};
+      const err = (args[0] || {}) as { errMsg?: unknown; errorMessage?: unknown };
       const duration = Date.now() - startTime;
       const primaryMessage = err.errMsg;
       ensureActive();
-      const errorMessage = primaryMessage || err.errorMessage || 'Network request failed';
+      const errorMessage = String(primaryMessage || err.errorMessage || 'Network request failed');
       ensureActive();
       breadcrumbData['error'] = errorMessage;
       breadcrumbData['duration'] = duration;
@@ -151,7 +151,7 @@ function wrapRequestCallbacks(ctx: RequestCallbackContext): void {
       return Function.prototype.apply.call(originalFail, this, args);
   };
 
-  requestOptions['complete'] = function (this: any, ...args: any[]) {
+  requestOptions['complete'] = function (this: unknown, ...args: unknown[]) {
     observe(() => {
       const res = args[0] || {};
       const statusCode = getResponseStatusCode(res, ensureActive);
@@ -288,7 +288,7 @@ export class NetworkBreadcrumbs implements Integration {
     const propagateTraceparent = this._propagateTraceparent;
     const enableStandaloneHttpSpans = this._enableStandaloneHttpSpans;
 
-    return function (this: any, ...requestArgs: any[]): any {
+    return function (this: unknown, ...requestArgs: unknown[]): unknown {
       const options = requestArgs[0];
       let preparedOptions = options;
       let pendingOwner: OwnerToken | undefined;
@@ -315,7 +315,10 @@ export class NetworkBreadcrumbs implements Integration {
             throw new Error('Request observation retired');
         };
         // getter、不可枚举／继承字段都只读取一次；发送与观测共用该快照。
-        const requestOptions = snapshotRequestOptions(options, ensureActive);
+        const requestOptions = snapshotRequestOptions(
+          options as Record<PropertyKey, unknown>,
+          ensureActive,
+        );
         if (isMarkedSentryRequest(requestOptions)) return;
         const url = normalizeUrl(requestOptions['url']);
         ensureActive();
@@ -337,7 +340,7 @@ export class NetworkBreadcrumbs implements Integration {
 
         // 面包屑的 url 只到 path（core 的 getSanitizedUrlString），query 单列成 url.query，
         // 与 core 的 fetch 集成同构；span 侧仍用带过滤后 query 的 url.full。
-        const breadcrumbData: Record<string, any> = {
+        const breadcrumbData: Record<string, unknown> = {
           url: collected.name,
           method,
         };

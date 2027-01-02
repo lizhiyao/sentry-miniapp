@@ -3,20 +3,23 @@ import type { MiniProgramAccountInfo, SDK, SystemInfo } from './types';
 export const callPlatformInfo = (
   platformSdk: SDK,
   method: keyof SDK,
-): Record<string, any> | null => {
+): Record<string, unknown> | null => {
   try {
     const fn = platformSdk[method];
     if (typeof fn !== 'function') return null;
 
     const result = Function.prototype.apply.call(fn, platformSdk, []);
-    return result && typeof result === 'object' ? result : null;
+    return result && typeof result === 'object' ? (result as Record<string, unknown>) : null;
   } catch (_error) {
     return null;
   }
 };
 
 /** 快照只包含可读字段，不修改宿主对象，也不让一个 getter 丢弃其它设备维度。 */
-export function mergePlatformInfo(target: Record<string, any>, source: Record<string, any>): void {
+export function mergePlatformInfo(
+  target: Record<string, unknown>,
+  source: Record<string, unknown>,
+): void {
   // 环境消费者使用的维度可由代理对象或非枚举字段暴露；枚举失败仍尝试这些可读字段。
   const keys = new Set([
     'brand',
@@ -51,7 +54,7 @@ export function mergePlatformInfo(target: Record<string, any>, source: Record<st
 export const computeSystemInfo = (currentSdk: SDK | undefined): SystemInfo | null => {
   try {
     if (!currentSdk) return null;
-    const result: any = {};
+    const result: Record<string, unknown> = {};
     let hasNewApi = false;
 
     // 只读取环境快照实际使用的 API。单项不可用时保留其它信息，并继续尝试完整系统 API。
@@ -64,9 +67,9 @@ export const computeSystemInfo = (currentSdk: SDK | undefined): SystemInfo | nul
 
     // 分项 API 须至少返回一个核心设备身份字段（brand/model/system）才采纳。部分宿主的
     // 方法存在却返回空壳 {}，此时读取 getSystemInfoSync 获取可用字段，避免产出全 unknown。
-    const newApiUsable = hasNewApi && !!(result.brand || result.model || result.system);
+    const newApiUsable = hasNewApi && !!(result['brand'] || result['model'] || result['system']);
     if (newApiUsable) {
-      return result as SystemInfo;
+      return result as unknown as SystemInfo;
     }
 
     // 分项能力缺失或不完整时，通过 getSystemInfoSync 获取设备信息。
@@ -74,17 +77,17 @@ export const computeSystemInfo = (currentSdk: SDK | undefined): SystemInfo | nul
     if (syncInfo) {
       // 支付宝小程序等平台，版本信息可能叫 version 而不是 SDKVersion
       // 归一化只修改 SDK 快照，不能写宿主共享或只读的返回对象。
-      const snapshot: Record<string, any> = {};
+      const snapshot: Record<string, unknown> = {};
       mergePlatformInfo(snapshot, syncInfo);
       if (!snapshot['SDKVersion'] && snapshot['version']) {
         snapshot['SDKVersion'] = snapshot['version'];
       }
-      return snapshot as SystemInfo;
+      return snapshot as unknown as SystemInfo;
     }
 
     // 完整系统 API 也不可用时，保留分项 API 已取得的字段。
     if (hasNewApi) {
-      return result as SystemInfo;
+      return result as unknown as SystemInfo;
     }
 
     return null;
@@ -97,7 +100,8 @@ export const computeSystemInfo = (currentSdk: SDK | undefined): SystemInfo | nul
 export const computeAccountInfo = (currentSdk: SDK): MiniProgramAccountInfo => {
   try {
     if (currentSdk.getAccountInfoSync) {
-      const info: any = currentSdk.getAccountInfoSync();
+      const info = currentSdk.getAccountInfoSync() as
+        { miniProgram?: { appId?: string; version?: string } } | undefined;
       return {
         appId: info?.miniProgram?.appId || 'unknown',
         version: info?.miniProgram?.version || 'unknown',

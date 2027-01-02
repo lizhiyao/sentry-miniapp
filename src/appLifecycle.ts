@@ -39,8 +39,8 @@ interface Subscription {
   phase: LifecyclePhase;
 }
 interface AppPatch {
-  original: (...args: any[]) => any;
-  wrapper: (...args: any[]) => any;
+  original: Function;
+  wrapper: Function;
   active: boolean;
 }
 const subscribers = new Set<Subscription>();
@@ -70,22 +70,23 @@ function broadcast(
 
 function patchApp(): boolean {
   if (patch) return true;
-  const g = globalThis as any;
-  let currentOriginalApp: (...args: any[]) => any;
+  const g = globalThis as Record<string, unknown>;
+  let currentOriginalApp: Function;
   try {
-    currentOriginalApp = g.App;
-    if (typeof currentOriginalApp !== 'function') return false;
+    const candidate = g['App'];
+    if (typeof candidate !== 'function') return false;
+    currentOriginalApp = candidate;
   } catch (_error) {
     return false;
   }
 
   const wrapper = createFunctionWrapper(currentOriginalApp, (original, receiver, args) => {
-    const appOptions = args[0] as Record<string, any> | undefined;
+    const appOptions = args[0] as Record<string, unknown> | undefined;
     if (registration.active && appOptions && typeof appOptions === 'object') {
       for (const method of LIFECYCLE_METHODS) {
         try {
           const userHandler = appOptions[method];
-          appOptions[method] = function (this: any, ...args: any[]): any {
+          appOptions[method] = function (this: unknown, ...args: unknown[]): unknown {
             // 两阶段使用同一快照，业务回调中新装的 client 不接收旧事件的 after。
             const eventSubscribers = [...subscribers];
             broadcast(eventSubscribers, 'before', method, args[0]);
@@ -93,6 +94,7 @@ function patchApp(): boolean {
               if (typeof userHandler === 'function') {
                 return Function.prototype.apply.call(userHandler, this, args);
               }
+              return undefined;
             } finally {
               broadcast(eventSubscribers, 'after', method, args[0]);
               broadcast(eventSubscribers, 'flush', method, args[0]);
@@ -104,12 +106,12 @@ function patchApp(): boolean {
       }
     }
     return Function.prototype.apply.call(original, receiver, args);
-  }) as AppPatch['wrapper'] | undefined;
+  });
   if (!wrapper) return false;
   const registration: AppPatch = { original: currentOriginalApp, wrapper, active: true };
   try {
-    g.App = wrapper;
-    if (g.App !== wrapper) {
+    g['App'] = wrapper;
+    if (g['App'] !== wrapper) {
       registration.active = false;
       return false;
     }
@@ -128,13 +130,13 @@ export function isAppLifecycleAvailable(): boolean {
 
 function unpatchAppIfIdle(): void {
   if (!patch || subscribers.size > 0) return;
-  const g = globalThis as any;
+  const g = globalThis as Record<string, unknown>;
   // 仅当全局 App 仍是我们的 wrapper 时还原，避免覆盖他人后续包装。
   const registration = patch;
   registration.active = false;
   patch = undefined;
   try {
-    if (g.App === registration.wrapper) g.App = registration.original;
+    if (g['App'] === registration.wrapper) g['App'] = registration.original;
   } catch (_error) {
     /* 不可写入口保留透明的失效 wrapper；模块状态仍释放。 */
   }

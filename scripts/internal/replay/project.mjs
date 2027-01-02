@@ -82,7 +82,7 @@ async function json(path, optional = false) {
 }
 
 /** 输出独立项目副本，所选页面及其静态组件依赖获得自动节点标记。 */
-export async function instrumentWechatProject({ input, output, pages, framework }) {
+export async function instrumentWechatProject({ input, output, pages, framework = undefined }) {
   const source = await realpath(resolve(input));
   let ancestor = resolve(output);
   const suffix = [];

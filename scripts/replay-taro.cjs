@@ -29,8 +29,8 @@ module.exports = function wechatReplayTaroPlugin(ctx, options = {}) {
                 stage: compiler.webpack.Compilation.PROCESS_ASSETS_STAGE_REPORT + 1,
               },
               async () => {
-                const { instrumentWechatAssets } =
-                  await import('../dist/sentry-miniapp-replay-tools.mjs');
+                const replayToolsModule = '../dist/sentry-miniapp-replay-tools.mjs';
+                const { instrumentWechatAssets } = await import(replayToolsModule);
                 const clean = { ...compilation.assets };
                 for (const [file, cached] of previous) {
                   if (clean[file]?.source().toString() === cached.output)

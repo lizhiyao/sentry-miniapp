@@ -23,13 +23,15 @@ async function runRuntimeProbe({ loadSdk, requiredExports, platformContracts, ho
     'core-query-readonly',
   ].includes(runtimeMode);
 
+  /** @type {any} */
+  const g = globalThis;
   if (!preserveNativeQuery) {
     assert.equal(Reflect.deleteProperty(globalThis, 'URLSearchParams'), true);
   }
   if (runtimeMode === 'native-query-only') {
     assert.equal(Reflect.deleteProperty(globalThis, 'URL'), true);
   } else if (runtimeMode === 'native-query-readonly') {
-    globalThis.URL = { createObjectURL() {}, revokeObjectURL() {} };
+    g.URL = { createObjectURL() {}, revokeObjectURL() {} };
     Object.defineProperty(globalThis, 'URLSearchParams', {
       value: nativeURLSearchParams,
       writable: false,
@@ -64,9 +66,9 @@ async function runRuntimeProbe({ loadSdk, requiredExports, platformContracts, ho
   } else if (runtimeMode === 'missing-url') {
     assert.equal(Reflect.deleteProperty(globalThis, 'URL'), true);
   } else if (runtimeMode === 'partial-url') {
-    globalThis.URL = { createObjectURL() {}, revokeObjectURL() {} };
+    g.URL = { createObjectURL() {}, revokeObjectURL() {} };
   } else if (runtimeMode === 'partial-url-search-params') {
-    globalThis.URLSearchParams = class URLSearchParams {};
+    g.URLSearchParams = class URLSearchParams {};
   } else if (runtimeMode === 'invalid-query-encoding') {
     globalThis.URLSearchParams = class URLSearchParams extends nativeURLSearchParams {
       toString() {
@@ -92,19 +94,19 @@ async function runRuntimeProbe({ loadSdk, requiredExports, platformContracts, ho
       },
     });
   } else if (runtimeMode === 'missing-reflect') {
-    globalThis.Reflect = undefined;
+    g.Reflect = undefined;
   } else if (runtimeMode === 'partial-reflect') {
-    globalThis.Reflect = {};
+    g.Reflect = {};
   } else if (runtimeMode === 'missing-builtins') {
     for (const key of ['entries', 'values', 'fromEntries']) Object[key] = undefined;
     Promise.allSettled = undefined;
     Promise.prototype.finally = undefined;
     String.prototype.isWellFormed = String.prototype.toWellFormed = undefined;
-    globalThis.TextEncoder = undefined;
+    g.TextEncoder = undefined;
     Array.prototype.includes = undefined;
-    globalThis.globalThis = undefined;
+    g.globalThis = undefined;
   } else if (runtimeMode === 'partial-encoder') {
-    globalThis.TextEncoder = class TextEncoder {};
+    g.TextEncoder = class TextEncoder {};
   }
 
   const sdk = await loadSdk();
@@ -186,7 +188,10 @@ async function runRuntimeProbe({ loadSdk, requiredExports, platformContracts, ho
       assert.equal(owner, params);
     }, context);
     assert.throws(() => new URLSearchParams([['incomplete']]), TypeError);
-    assert.throws(() => new URLSearchParams({ key: Symbol('invalid') }), TypeError);
+    assert.throws(
+      () => new URLSearchParams(/** @type {any} */ ({ key: Symbol('invalid') })),
+      TypeError,
+    );
     for (const input of [
       'a=x+y&=empty&dup=1&dup=2',
       'bad=%FF%E4%B8%41%C2%C2%A9%ED%A0%80%F4%90%80%80',
@@ -207,14 +212,16 @@ async function runRuntimeProbe({ loadSdk, requiredExports, platformContracts, ho
     assert.equal(unicodeParams.get('set'), '\uFFFD');
 
     // 回退实现的额外输入一致性；这些重载不作为宿主启动条件。
-    for (const input of [
+    /** @type {any[]} */
+    const extraInputs = [
       undefined,
       { empty: null, absent: undefined, numeric: 123 },
       [
         ['key', null],
         ['absent', undefined],
       ],
-    ]) {
+    ];
+    for (const input of extraInputs) {
       const actual = new URLSearchParams(input);
       const expected = new nativeURLSearchParams(input);
       assert.deepEqual([...actual], [...expected]);

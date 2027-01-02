@@ -163,7 +163,7 @@ export class GlobalHandlers implements Integration {
     };
   }
 
-  private _listen(onName: string, offName: string, handler: (...args: any[]) => void): void {
+  private _listen(onName: string, offName: string, handler: (...args: never[]) => void): void {
     subscribeNativeEvent(
       this._sdk,
       onName,
@@ -331,7 +331,7 @@ export class GlobalHandlers implements Integration {
   private _installGlobalOnPageNotFoundHandler(): void {
     if (this._isActiveClient()) {
       const handler = this._isolate(
-        (res: { path: string; query: Record<string, any>; isEntryPage: boolean }) => {
+        (res: { path: string; query: Record<string, unknown>; isEntryPage: boolean }) => {
           const url = collectUrlName(res.path);
           const query = collectKeyValueData(
             res.query,
