@@ -475,7 +475,6 @@ export function clickEvent(
     const box = frame.nodes[index]!;
     if (hit(box)) break;
   }
-  if (index >= 0 && frame.nodes[index]!.blocked) return undefined;
   return {
     type: 3,
     timestamp,

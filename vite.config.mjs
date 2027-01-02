@@ -201,6 +201,7 @@ export default defineConfig(({ mode }) => {
       },
       define: {
         __DEV__: mode === 'development',
+        __MINIAPP_TEST__: false,
       },
       plugins: [shareCorejsHelpers(), transformGenerators(), bundledNotices()],
     };
@@ -254,6 +255,7 @@ export default defineConfig(({ mode }) => {
     ],
     define: {
       __DEV__: mode === 'development',
+      __MINIAPP_TEST__: false,
     },
   };
 });
