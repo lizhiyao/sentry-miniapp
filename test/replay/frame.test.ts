@@ -524,7 +524,7 @@ describe('布局投影与官方 rrweb 播放', () => {
           box({
             left: 130,
             top: 360,
-            width: 100,
+            width: 200,
             height: 40,
             mark: { root: true, cover: true },
             dataset: {
@@ -536,7 +536,9 @@ describe('布局投影与官方 rrweb 播放', () => {
             },
           }),
         );
-        expect(clickEvent(projectFrame([viewport, raw], 'page', 20)!, 140, 370, 0)).toBeUndefined();
+        const covered = projectFrame([viewport, raw], 'page', 20)!;
+        expect(clickEvent(covered, 140, 370, 0)).toBeUndefined();
+        expect(clickEvent(covered, 290, 370, 0)).toBeDefined();
       }
       const serialized = JSON.stringify(frameEvents(frame, 1));
       if (mode !== 'public') expect(serialized).not.toContain('验收弹窗');

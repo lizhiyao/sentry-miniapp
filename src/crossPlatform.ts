@@ -494,28 +494,9 @@ const isMiniappEnvironment = (): boolean => {
   return getAppName() !== 'unknown';
 };
 
-// 懒加载 SDK 和 appName，避免在模块导入时就执行平台检测
-export let _sdk: SDK | null = null;
-let _appName: AppName | null = null;
-
-export const sdk = (): SDK => {
-  if (_sdk === null) {
-    const current = getSDK();
-    // 降级对象不能成为永久 SDK；仅保留已确认的真实宿主。
-    if (current === _detectedPlatform?.sdk) _sdk = current;
-    return current;
-  }
-  return _sdk;
-};
-
-export const appName = (): AppName => {
-  if (_appName === null) {
-    const name = getAppName();
-    if (name !== 'unknown') _appName = name;
-    return name;
-  }
-  return _appName;
-};
+// 两个入口共享 resolvePlatform 的惰性探测结果，宿主未就绪时仍可重试。
+export const sdk = getSDK;
+export const appName = getAppName;
 
 const MINIAPP_PLATFORMS = new Set<MiniappPlatform>(PLATFORMS.map((platform) => platform.name));
 
@@ -576,8 +557,6 @@ export const isMinigame = (): boolean => {
 /** 统一重置平台解析及其派生缓存，仅供测试使用。 */
 export const resetPlatformCache = (): void => {
   _detectedPlatform = undefined;
-  _sdk = null;
-  _appName = null;
   _isMinigame = null;
   _systemInfo = null;
   _accountInfo = null;

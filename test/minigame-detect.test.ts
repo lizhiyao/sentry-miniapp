@@ -72,20 +72,29 @@ describe.each(['wx', 'tt', 'ks', 'kwaigame'])('isMinigame (%s)', (globalName) =>
     expect(isMinigame()).toBe(true);
   });
 
-  it('resetPlatformCache 统一清除 _sdk / _appName / _isMinigame 缓存', async () => {
-    g[globalName] = { request: vi.fn() };
+  it('resetPlatformCache 后重新解析宿主对象、平台名称和小游戏状态', async () => {
+    const gameHost = { request: vi.fn() };
+    g[globalName] = gameHost;
     const mod = await import('../src/crossPlatform');
     // 先用小游戏态填充缓存
     expect(mod.isMinigame()).toBe(true);
+    expect(mod.sdk()).toBe(gameHost);
     expect(mod.appName()).toBe(
       { wx: 'wechat', tt: 'bytedance', ks: 'kuaishou', kwaigame: 'kuaishou' }[globalName],
     );
 
-    // 切到「小程序态」（补上 App/Page）后，重置缓存应能重新检测为非小游戏
+    // 宿主一旦确定，重复读取保持一致，直到显式重置。
+    delete g[globalName];
+    const appHost = { request: vi.fn() };
+    g.my = appHost;
     g.App = () => {};
     g.Page = () => {};
     g.getCurrentPages = () => [];
+    expect(mod.getSDK()).toBe(gameHost);
+    expect(mod.isMinigame()).toBe(true);
     mod.resetPlatformCache();
+    expect(mod.appName()).toBe('alipay');
+    expect(mod.sdk()).toBe(appHost);
     expect(mod.isMinigame()).toBe(false);
   });
 });
