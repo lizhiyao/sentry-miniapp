@@ -23,6 +23,7 @@
     "docs:dev": "vitepress dev website",
     "docs:build": "yarn run check:docs-links && node scripts/internal/prepare-docs-history.mjs && vitepress build website",
     "docs:preview": "vitepress preview website",
+    "doctor": "node scripts/doctor.mjs",
     "sourcemap:doctor": "node scripts/doctor-sourcemap.mjs",
     "format": "prettier --write \"src/**/*.{ts,js,mjs}\" \"scripts/**/*.{ts,js,mjs,cjs,cts,mts}\" \"test/**/*.{ts,js,mjs}\"",
     "format:check": "prettier --check \"src/**/*.{ts,js,mjs}\" \"scripts/**/*.{ts,js,mjs,cjs,cts,mts}\" \"test/**/*.{ts,js,mjs}\"",
@@ -38,7 +39,8 @@
     "release": "commit-and-tag-version",
     "build:replay-example": "yarn run build:miniapp && vite build --mode replay-tools && node scripts/internal/prepare-replay-example.mjs",
     "build:replay-local": "yarn run build:replay-example -- --local",
-    "replay:local": "node scripts/internal/replay-local.mjs"
+    "replay:local": "node scripts/internal/replay-local.mjs",
+    "replay:benchmark": "node scripts/internal/replay-benchmark.mjs"
   },
   "author": "dancerlzy@gmail.com",
   "license": "MIT",
@@ -52,6 +54,7 @@
   "module": "dist/sentry-miniapp.mjs",
   "types": "dist/types/index.d.ts",
   "bin": {
+    "sentry-miniapp-doctor": "scripts/doctor.mjs",
     "sentry-miniapp-replay-instrument": "scripts/replay-instrument.mjs",
     "sentry-miniapp-sourcemap-doctor": "scripts/doctor-sourcemap.mjs",
     "sentry-miniapp-sourcemap-merge": "scripts/merge-sourcemap.mjs"
