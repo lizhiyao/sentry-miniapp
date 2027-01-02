@@ -35,6 +35,8 @@ yarn install
 | `yarn build:replay-example` | 构建并为回放示例生成标记，输出独立微信项目；默认发送到配置的 Sentry |
 | `yarn build:replay-local` | 生成本地验证副本；SDK 遥测仅保留在内存，不请求 Sentry |
 | `yarn replay:local` | 启动 PC 录制查看器，导入示例导出的 JSON；详见[回放验收](docs/wechat-page-replay-acceptance.md#无云端额度时的本地验证) |
+| `yarn replay:benchmark` | 在 Node 下对已构建回放产物跑合成节点基准与脱敏校验（支持 `--acceptance-template` 生成验收模板，不替代真机测量） |
+| `yarn doctor` | 运行项目接入诊断 CLI（检查依赖、入口初始化位置、废弃 1.x 配置，传入 `--dist`／`--wechat` 时联动 sourcemap doctor） |
 | `yarn build:types` | 先构建运行时代码，再生成类型定义文件（d.ts） |
 | `yarn test` | 运行单元测试（Vitest） |
 | `yarn test:coverage` | 运行单元测试并检查覆盖率门槛 |

@@ -101,6 +101,7 @@ yarn build:replay-example
 - 比较微信实际小程序包，以及 JS、WXML/WXS、map 和 npm 安装大小；map／Node 工具与发到手机的运行包分别计量。
 - 记录分段数、请求数、录制字节和失败／重试量；默认错误前缓冲与全量会话录制分开测。
 - 根据设备结果确定可接受阈值，再决定页面范围、采样率或默认值调整。尚无真机数据时，不宣称开销可忽略，也不凭 IDE 数值设定统一性能门槛。
+- 如需在 PR 中对比纯 SDK 侧的布局投影、遮蔽与 rrweb 序列化耗时及 128 KiB 分段字节占比，可先运行 `yarn build:release && yarn replay:benchmark`（Node 合成基准，不替代真机 SelectorQuery、PC 浏览器画面或自建后台验收）；运行 `yarn replay:benchmark --acceptance-template` 可预填下方验收报告的提交与包摘要字段。
 
 ## 目标后台与交付
 

@@ -70,6 +70,12 @@ Sentry.captureException(new Error('sentry test'));
 
 例如，DSN 为 `https://publickey@o123.ingest.us.sentry.io/456` 时，填写 `https://o123.ingest.us.sentry.io`，保留 `.us` 等实际域名部分。Sentry 控制台的网址、DSN 中的 key 和项目路径都不填入域名配置。
 
+也可以在项目根目录运行内置的接入诊断命令，一键检查依赖版本、入口 `Sentry.init()` 位置、废弃 1.x 配置与构建设置（传入 `--dist` 时还会联动 Source Map 诊断）：
+
+```bash
+npx --no-install sentry-miniapp-doctor
+```
+
 仍然没有数据时，按 [FAQ · 初始化后没有数据](/guide/faq#no-events) 的完整清单逐项排查。
 
 ## 下一步
