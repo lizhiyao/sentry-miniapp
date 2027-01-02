@@ -2,7 +2,7 @@
 
 import assert from 'node:assert/strict';
 import { execFile } from 'node:child_process';
-import { access, cp, mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
+import { access, cp, mkdir, mkdtemp, readFile, rm, symlink, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -164,6 +164,67 @@ try {
 
   await checkPackageTreeShaking(tempRoot, runNode);
   await checkPackageReplay(tempRoot, runNode);
+
+  // Verify every published bin CLI works through a node_modules/.bin symlink (not just direct path).
+  const binDir = join(nodeModules, '.bin');
+  await mkdir(binDir, { recursive: true });
+  const binEntries = Object.entries(packageJson.bin || {});
+  assert.ok(binEntries.length >= 4, 'Expected published bin entries in package.json');
+  for (const [binName, targetRel] of binEntries) {
+    const binPath = join(binDir, binName);
+    try {
+      await access(binPath);
+    } catch {
+      await symlink(join(packageRoot, targetRel), binPath);
+    }
+    const helpRun = await runNode(binPath, tempRoot, { scriptArgs: ['--help'] });
+    assert.ok(
+      helpRun.stdout.trim().length > 0,
+      `Installed bin "${binName}" produced empty --help output via symlink`,
+    );
+  }
+  const doctorFixture = join(tempRoot, 'doctor-fixture');
+  await mkdir(join(doctorFixture, 'dist'), { recursive: true });
+  await mkdir(join(doctorFixture, 'miniprogram_npm/sentry-miniapp'), { recursive: true });
+  await writeConsumer(
+    join(doctorFixture, 'package.json'),
+    JSON.stringify({ dependencies: { 'sentry-miniapp': packageJson.version } }),
+  );
+  await writeConsumer(join(doctorFixture, 'project.config.json'), JSON.stringify({ setting: {} }));
+  await writeConsumer(
+    join(doctorFixture, 'app.js'),
+    "const Sentry = require('sentry-miniapp');\nSentry.init({ dsn: 'https://abc@o1.ingest.sentry.io/1', release: 'consumer@1.0.0' });\nApp({});\n",
+  );
+  await writeConsumer(join(doctorFixture, 'dist/app.js'), 'console.log(1);\n');
+  await writeConsumer(
+    join(doctorFixture, 'dist/app.js.map'),
+    JSON.stringify({
+      version: 3,
+      file: 'app.js',
+      sources: ['src/app.ts'],
+      sourcesContent: ['console.log(1);\n'],
+      mappings: 'AAAA',
+    }),
+  );
+  const doctorRun = await runNode(join(binDir, 'sentry-miniapp-doctor'), tempRoot, {
+    scriptArgs: [
+      '--cwd',
+      doctorFixture,
+      '--dist',
+      'dist',
+      '--release',
+      'consumer@1.0.0',
+      '--strict',
+      '--json',
+    ],
+  });
+  const doctorReport = JSON.parse(doctorRun.stdout);
+  assert.equal(doctorReport.status, 'pass', 'Installed sentry-miniapp-doctor fixture did not pass');
+  assert.equal(
+    doctorReport.summary.sourcemap?.status,
+    'pass',
+    'Installed sentry-miniapp-doctor sourcemap delegation did not pass',
+  );
 
   await cp(join(checksDir, 'runtime-probe.cjs'), join(tempRoot, 'runtime-probe.cjs'));
   const cjsConsumer = join(tempRoot, 'consumer.cjs');

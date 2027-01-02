@@ -1,5 +1,5 @@
 import { execFile } from 'node:child_process';
-import { mkdir, mkdtemp, rm, writeFile } from 'node:fs/promises';
+import { mkdir, mkdtemp, rm, symlink, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 import { promisify } from 'node:util';
@@ -265,6 +265,24 @@ describe('sentry-miniapp-doctor CLI', () => {
         status: 'pass',
         dist: { jsFiles: 1, mapFiles: 1 },
       });
+
+      // Also verify invocation through an npm-style node_modules/.bin symlink
+      const binDir = join(dir, 'node_modules/.bin');
+      await mkdir(binDir, { recursive: true });
+      const binLink = join(binDir, 'sentry-miniapp-doctor');
+      await symlink(doctorScript, binLink);
+      const { stdout: symlinkStdout } = await exec(process.execPath, [
+        binLink,
+        '--cwd',
+        dir,
+        '--dist',
+        'dist',
+        '--release',
+        'demo@1.0.0',
+        '--strict',
+        '--json',
+      ]);
+      expect(JSON.parse(symlinkStdout).status).toBe('pass');
     } finally {
       await rm(dir, { recursive: true, force: true });
     }
