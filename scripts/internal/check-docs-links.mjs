@@ -106,20 +106,43 @@ function stripFencesAndFrontmatter(markdown) {
 }
 
 /**
+ * Strip inline HTML tags from heading text in O(n) without regex sanitization issues.
+ *
+ * @param {string} value
+ * @returns {string}
+ */
+function stripAngleTags(value) {
+  let out = '';
+  let depth = 0;
+  for (let i = 0; i < value.length; i += 1) {
+    const ch = value[i];
+    if (ch === '<') {
+      depth += 1;
+    } else if (ch === '>') {
+      if (depth > 0) depth -= 1;
+    } else if (depth === 0) {
+      out += ch;
+    }
+  }
+  return out;
+}
+
+/**
  * Strip inline markdown syntax from heading text while keeping visible content.
  *
  * @param {string} raw
  * @returns {string}
  */
 function stripHeadingInlineMarkdown(raw) {
-  return raw
-    .replace(/!\[([^\]]*)\]\([^)]*\)/g, '$1')
-    .replace(/\[([^\]]+)\]\([^)]*\)/g, '$1')
-    .replace(/`([^`]+)`/g, '$1')
-    .replace(/\*\*([^*]+)\*\*/g, '$1')
-    .replace(/\*([^*]+)\*/g, '$1')
-    .replace(/~~([^~]+)~~/g, '$1')
-    .replace(/<[^>]+>/g, '');
+  return stripAngleTags(
+    raw
+      .replace(/!\[([^\]]*)\]\([^)]*\)/g, '$1')
+      .replace(/\[([^\]]+)\]\([^)]*\)/g, '$1')
+      .replace(/`([^`]+)`/g, '$1')
+      .replace(/\*\*([^*]+)\*\*/g, '$1')
+      .replace(/\*([^*]+)\*/g, '$1')
+      .replace(/~~([^~]+)~~/g, '$1'),
+  );
 }
 
 /**
