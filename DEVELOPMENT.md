@@ -44,8 +44,9 @@ yarn install
 | `yarn format:check` | 检查 `src/`、`scripts/` 和 `test/` 代码格式是否符合 Prettier 规范 |
 | `yarn typecheck` | 严格检查源码、测试代码与脚本（`checkJs`）的 TypeScript 类型 |
 | `yarn check:bundle-size` | 检查已构建主 SDK 与回放入口的原始 JS 字节预算，并报告 gzip 大小 |
+| `yarn check:docs-links` | 校验全仓库 Markdown 相对路径、官网链接、自引用 GitHub 路径与标题锚点 |
 | `yarn docs:dev` | 本地查看和编辑用户文档站 |
-| `yarn docs:build` | 构建文档站并检查站内页面链接；标题锚点和仓库文档链接还需核对 |
+| `yarn docs:build` | 执行全仓库文档链接／锚点校验并构建文档站 |
 | `yarn docs:preview` | 预览已经构建的文档站 |
 
 ---
@@ -62,7 +63,7 @@ Vite 的 ES2015 target 负责语法降级，其中 async 的降级会生成 gene
 
 ### 构建体积与共享依赖
 
-标准构建和小程序构建都会执行 JS 体积预算检查：主 SDK 与可选录制器分别约束，精确字节上限集中维护在[预算脚本](scripts/internal/check-bundle-size.mjs)，消费端探针上限见[tree-shaking 检查](scripts/internal/check-package-tree-shaking.mjs)。预算包含内联依赖和许可证注释，不包含 Source Map 或类型声明，实际门槛以[检查脚本](scripts/internal/check-bundle-size.mjs)为准。超限时先核对依赖重复、可选能力与构建输出；有必要的新增能力再在同一 PR 说明成本并调整预算。测量基线见[包体积审查](docs/bundle-size-review.md)，Core 11.9 的增量与取舍见[升级复核](docs/core-11.9-review.md)。
+标准构建和小程序构建都会执行 JS 体积预算检查：主 SDK 与可选录制器分别约束，精确字节上限集中维护在[预算脚本](scripts/internal/check-bundle-size.mjs)，消费端探针上限见[tree-shaking 检查](scripts/internal/check-package-tree-shaking.mjs)。预算包含内联依赖和许可证注释，不包含 Source Map 或类型声明，实际门槛以[检查脚本](scripts/internal/check-bundle-size.mjs)为准。超限时先核对依赖重复、可选能力与构建输出；有必要的新增能力再在同一 PR 说明成本并调整预算。测量基线见[包体积审查](docs/reviews/bundle-size-review.md)，Core 11.9 的增量与取舍见[升级复核](docs/reviews/core-11.9-review.md)。
 
 两种 core-js 模式共享基础模块的构建插件锁定在已审查版本。升级依赖时同时审查源码、间接依赖和可变模块状态，复核实际包在缺失／原生／只读宿主能力下的行为，再更新插件版本守卫；不能仅更新版本字符串通过检查。
 
@@ -91,16 +92,23 @@ sentry-miniapp/
 ├── src/                          # 核心源码目录
 │   ├── index.ts                  # SDK 主入口
 │   ├── client.ts                 # Core Client 与宿主资源边界适配
+│   ├── platform/                 # 宿主平台检测、系统信息与性能能力探测
+│   ├── tracing/                  # 请求 span 创建与 trace header 注入
 │   ├── integrations/             # 宿主异常、请求、页面、会话和性能采集
 │   ├── replay/                   # 实验性微信布局录制器，独立子入口
 │   └── transports/               # 宿主请求、同意门与离线存储适配
-├── test/                         # 单元测试（Vitest）
+├── test/                         # 单元测试（Vitest，按 src/ 结构分目录）
+│   ├── integrations/             # 集成插件单测与真实 Core 集成测试
+│   ├── platform/                 # 跨端检测与平台契约测试
+│   ├── replay/                   # 页面回放与构建筑桩测试
+│   ├── transports/               # transport、同意门与离线缓存测试
+│   └── support/                  # 真实 Core transport 与 envelope 测试辅助
 ├── examples/wxapp/               # 用于调试的微信小程序示例
 │   ├── lib/                      # [自动生成] SDK 构建产物目录
 │   ├── app.js                    # 小程序入口，SDK 初始化处
 │   └── pages/                    # 概览、功能验证与回放页面
 ├── website/                      # 用户文档站
-├── docs/                         # 设计补充、验收步骤与历史记录
+├── docs/                         # 设计补充、验收步骤与历史审查归档（reviews/）
 ├── scripts/                      # Source Map 工具与内部构建／验证工具
 └── package.json
 ```
@@ -112,7 +120,7 @@ sentry-miniapp/
 测试数量及覆盖率以当前 CI 结果为准，验证分为：
 
 - **单元测试 (`yarn test`，Vitest)**：覆盖核心类、工具函数与集成插件（跨端兼容性、面包屑、去重、transport 等），用 mock 的平台全局对象跑通 init → 事件构建 → transport → `wx.request` 全链路。
-- **真实 core 集成测试 (`test/*.realcore.test.ts`)**：不 mock `@sentry/core`，验证事件、span/v2、logs、metrics、session 与 client reports 的最终 envelope。自定义 transport 与 envelope 解析统一复用 `test/support/`。
+- **真实 core 集成测试 (`test/**/*.realcore.test.ts`)**：不 mock `@sentry/core`，验证事件、span/v2、logs、metrics、session 与 client reports 的最终 envelope。自定义 transport 与 envelope 解析统一复用 `test/support/`。
 - **发布包消费测试 (`yarn build`)**：把当前 npm tarball 解包到隔离目录，验证 CJS / ESM / UMD 与类型入口；七个平台还会分别在全局 `URL` 缺失和残缺时安装会复制请求参数的外层 wrapper，断言一次业务请求只能产生一次 Sentry envelope，防止 SDK 自请求递归。CJS／ESM 各在独立进程中运行公开行为场景，覆盖空会话的迟到操作、冻结／只读宿主、持久缓存重放、平台信号与可选能力 getter 降级、页面业务透明性、初始化中的 scope 变化，错误事件的 IP 推断开关、被忽略 HTTP 子 span 的传播，以及 async 栈帧的路径与 Debug ID；普通会话错误统计与 setup 后异步 span 保留有效绑定作为正向对照，避免通过关闭功能掩盖缺陷。场景清单与数量以 `scripts/internal/check-package-behavior.mjs` 为准。
 - **类型检查 (`yarn typecheck`)**：源码使用 `tsconfig.json`，测试使用 `tsconfig.test.json`，构建与校验脚本使用 `tsconfig.scripts.json`（`checkJs`）；测试保留严格函数签名检查，仅放宽动态 fixture 的索引访问规则，`src/` 下通过 ESLint 禁止显式 `any`。
 
@@ -138,7 +146,7 @@ yarn lint && yarn format:check && yarn typecheck && yarn test:coverage
 
 按[文档索引](docs/README.md)选择修改位置：用户操作放官网，README 保留概览与接入入口，实现原因放架构或设计补充，版本证据保留在审查记录。不要把临时验收流水复制进用户指南。
 
-从实际源码、默认值与 `package.json` 核对示例；执行 `yarn docs:build`，检查涉及的链接、标题锚点和生成 HTML。中英文 README 同步修改并检查渲染。完整站点约定见 [website/README.md](website/README.md)。
+从实际源码、默认值与 `package.json` 核对示例；执行 `yarn docs:build`（包含 `yarn check:docs-links` 全仓库链接与锚点校验）并检查生成 HTML。中英文 README 同步修改并检查渲染。完整站点约定见 [website/README.md](website/README.md)。
 
 ## 发布流程 (Maintainers Only)
 

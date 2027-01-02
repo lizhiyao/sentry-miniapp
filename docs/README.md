@@ -31,21 +31,21 @@
 
 | 记录 | 范围 |
 | --- | --- |
-| [2.3.1 发布复核](release-2.3.1-review.md) | 生命周期、隐私与平台重试修复的发布来源、精确提交 fallback 和 npm／Release 产物一致性 |
-| [快手小游戏适配复核](kuaishou-minigame-review.md) | ks／kwaigame、宿主识别、启动来源、原生生命周期、降级与实际包契约 |
-| [回放框架自动接入复核](replay-framework-adapters-review.md) | Taro / uni-app 真实编译、增量文字、组件归属、隐私与本地播放 |
-| [Core 11.13 升级复核](core-11.13-review.md) | 原函数标记兼容、首次日志／指标排空、最终 segment 名称、HTTP 属性规范与体积 |
-| [Core 11.9 升级复核](core-11.9-review.md) | Metrics 限流与丢弃分类、Core 接缝、包体积和框架构建 |
-| [Core 11.8 升级复核](core-11.8-review.md) | 事件与批次丢弃计数、stream span、链式错误、体积增量与兼容性 |
-| [Core 11.6 升级复核](core-11.6-review.md) | 上游差异、重新初始化适配、实际包时间与关闭绑定回归、体积变化 |
-| [2.0.0 发布后整体审查](postrelease-2.0.0-review.md) | 实际 npm 包、生命周期与隐私边界、宿主调用修复及接入文档复核 |
-| [SDK 包体积审查](bundle-size-review.md) | 发布包归因、基础模块共享、ESM 压缩、消费端构建及体积预算 |
-| [Core v11 收尾审查](core-v11-review.md) | 初次升级的职责、跨端降级、缓存、关闭和文档复核 |
-| [发布后的专项复核](core-v11-postrelease-review.md) | 后续 beta 阶段的发现、修复与验证证据 |
-| [SDK 深度审查](sdk-deep-review.md) | beta.6 后的架构、运行时和实际包检查 |
-| [#471 发现处理](core-v11-issue-471-review.md) | issue 中各项发现的核实与组合复核 |
-| [v1 → v2 迁移成本](core-v11-migration-cost-review.md) | 旧配置、公开 API 与迁移取舍 |
-| [示例依赖审查](example-dependency-security.md) | 示例工具链的修补与当时的审计快照 |
+| [2.3.1 发布复核](reviews/release-2.3.1-review.md) | 生命周期、隐私与平台重试修复的发布来源、精确提交 fallback 和 npm／Release 产物一致性 |
+| [快手小游戏适配复核](reviews/kuaishou-minigame-review.md) | ks／kwaigame、宿主识别、启动来源、原生生命周期、降级与实际包契约 |
+| [回放框架自动接入复核](reviews/replay-framework-adapters-review.md) | Taro / uni-app 真实编译、增量文字、组件归属、隐私与本地播放 |
+| [Core 11.13 升级复核](reviews/core-11.13-review.md) | 原函数标记兼容、首次日志／指标排空、最终 segment 名称、HTTP 属性规范与体积 |
+| [Core 11.9 升级复核](reviews/core-11.9-review.md) | Metrics 限流与丢弃分类、Core 接缝、包体积和框架构建 |
+| [Core 11.8 升级复核](reviews/core-11.8-review.md) | 事件与批次丢弃计数、stream span、链式错误、体积增量与兼容性 |
+| [Core 11.6 升级复核](reviews/core-11.6-review.md) | 上游差异、重新初始化适配、实际包时间与关闭绑定回归、体积变化 |
+| [2.0.0 发布后整体审查](reviews/postrelease-2.0.0-review.md) | 实际 npm 包、生命周期与隐私边界、宿主调用修复及接入文档复核 |
+| [SDK 包体积审查](reviews/bundle-size-review.md) | 发布包归因、基础模块共享、ESM 压缩、消费端构建及体积预算 |
+| [Core v11 收尾审查](reviews/core-v11-review.md) | 初次升级的职责、跨端降级、缓存、关闭和文档复核 |
+| [发布后的专项复核](reviews/core-v11-postrelease-review.md) | 后续 beta 阶段的发现、修复与验证证据 |
+| [SDK 深度审查](reviews/sdk-deep-review.md) | beta.6 后的架构、运行时和实际包检查 |
+| [#471 发现处理](reviews/core-v11-issue-471-review.md) | issue 中各项发现的核实与组合复核 |
+| [v1 → v2 迁移成本](reviews/core-v11-migration-cost-review.md) | 旧配置、公开 API 与迁移取舍 |
+| [示例依赖审查](reviews/example-dependency-security.md) | 示例工具链的修补与当时的审计快照 |
 
 目标设备上的前后台恢复、弱网、存储与隐私撤回问题请[提交缺陷反馈](https://github.com/lizhiyao/sentry-miniapp/issues/new/choose)，附实际 SDK／平台版本、复现步骤与证据。集中验收的历史记录保留在 [#457（已关闭）](https://github.com/lizhiyao/sentry-miniapp/issues/457)。
 

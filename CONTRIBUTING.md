@@ -49,7 +49,7 @@ yarn run format:check
 yarn run typecheck
 yarn run test
 # SDK builds or cross-platform behavior: yarn run build
-# Website content or navigation: yarn run docs:build
+# Documentation links and website build: yarn run docs:build
 ```
 
 4. Commit using [Conventional Commits](https://www.conventionalcommits.org/) with a Chinese subject, as required by [AGENTS.md](./AGENTS.md):
