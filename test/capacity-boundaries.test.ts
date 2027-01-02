@@ -32,9 +32,12 @@ function exerciseCapacity(value: number): Promise<string | undefined> {
 }
 
 describe('SDK 容量边界（独立 worker 外部 deadline）', () => {
-  it.each([-1, NaN, Infinity, -Infinity, 1.5])('非法容量 %s 安全回落，不阻塞 observer/store', async (value) => {
-    expect(await exerciseCapacity(value)).toBe('5');
-  });
+  it.each([-1, NaN, Infinity, -Infinity, 1.5])(
+    '非法容量 %s 安全回落，不阻塞 observer/store',
+    async (value) => {
+      expect(await exerciseCapacity(value)).toBe('5');
+    },
+  );
   it('0 禁止缓存，仍不阻塞宿主回调', async () => {
     expect(await exerciseCapacity(0)).toBeUndefined();
   });

@@ -23,6 +23,7 @@ export function runReleaseChecks(mode, execute = execFileSync) {
   if (mode !== 'quality' && mode !== 'quality-fallback')
     throw new Error(`Unknown release checks: ${mode}`);
   check('lint', 120, 'lint');
+  check('format', 120, 'format:check');
   check('typecheck', 120, 'typecheck');
   if (mode === 'quality') check('build', 240, 'build');
   check('docs', 180, 'docs:build');

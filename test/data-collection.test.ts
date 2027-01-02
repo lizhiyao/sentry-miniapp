@@ -183,9 +183,7 @@ describe('dataCollection 适配层', () => {
   });
 
   it('sensitiveKeys 之类的追加片段按片段匹配，大小写不敏感', () => {
-    const collected = collectBody('{"memberNo":"m-1","name":"xiao"}', 1000, [
-      'memberNo',
-    ]);
+    const collected = collectBody('{"memberNo":"m-1","name":"xiao"}', 1000, ['memberNo']);
     assertDefined(collected.body);
     expect(JSON.parse(collected.body)).toEqual({ memberNo: '[Filtered]', name: 'xiao' });
   });

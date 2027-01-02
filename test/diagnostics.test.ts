@@ -280,20 +280,24 @@ describe('getDiagnostics', () => {
     );
 
     // JS 配置在替换当前 runtime 前明确失败。
-    expect(() => init({ traceLifecycle: 'static' } as any)).toThrow(/only supports traceLifecycle: stream/);
+    expect(() => init({ traceLifecycle: 'static' } as any)).toThrow(
+      /only supports traceLifecycle: stream/,
+    );
     for (const key of ['sendDefaultPii', 'enableLogs']) {
       for (const value of [false, true]) {
         const configure = () => {
           throw new Error('must reject before configuration callbacks');
         };
-        expect(() => init({
-          [key]: value,
-          dataCollection: { userInfo: false },
-          beforeSendLog: () => null,
-          integrations: configure,
-          initialScope: configure,
-          transport: configure,
-        } as any)).toThrow(new RegExp(`${key}.*removed`));
+        expect(() =>
+          init({
+            [key]: value,
+            dataCollection: { userInfo: false },
+            beforeSendLog: () => null,
+            integrations: configure,
+            initialScope: configure,
+            transport: configure,
+          } as any),
+        ).toThrow(new RegExp(`${key}.*removed`));
         expect(getClient()).toBe(previous);
       }
       const changingOptions = {

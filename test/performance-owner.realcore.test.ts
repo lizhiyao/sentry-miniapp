@@ -15,7 +15,11 @@ import { NetworkBreadcrumbs } from '../src/integrations/networkbreadcrumbs';
 import { PerformanceIntegration } from '../src/integrations/performance';
 import { getClientEnvironment } from '../src/clientState';
 import { resetPlatformCache } from '../src/crossPlatform';
-import { collectEnvelopePayloads, collectSpans, createCapturingTransport } from './support/envelopes';
+import {
+  collectEnvelopePayloads,
+  collectSpans,
+  createCapturingTransport,
+} from './support/envelopes';
 
 describe('Performance observer owner（真实 core）', () => {
   const clients: MiniappClient[] = [];

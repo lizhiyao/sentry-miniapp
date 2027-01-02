@@ -825,7 +825,9 @@ describe('真实 core client 关闭与发送边界', () => {
       });
       const factory = vi.fn(source === 'factory' ? fail : createCapturingTransport(envelopes));
       const transportOptions =
-        source === 'options' ? Object.defineProperty({}, 'headers', { enumerable: true, get: fail }) : {};
+        source === 'options'
+          ? Object.defineProperty({}, 'headers', { enumerable: true, get: fail })
+          : {};
       let caught: unknown;
       try {
         init({
@@ -854,7 +856,9 @@ describe('真实 core client 关闭与发送边界', () => {
       expect(await flushed).toBe(true);
       expect(getClient()).toBe(next);
       expect(getClientLifetime(next)?.canUseStore()).toBe(true);
-      const messages = collectEnvelopePayloads<ErrorEvent>(envelopes, ['event']).map((event) => event.message);
+      const messages = collectEnvelopePayloads<ErrorEvent>(envelopes, ['event']).map(
+        (event) => event.message,
+      );
       expect(messages).toEqual(['after failed init']);
     },
   );

@@ -156,7 +156,14 @@ describe('NetworkBreadcrumbs（真 @sentry/core 集成）', () => {
   );
 
   it('请求字段只读取一次，追踪白名单、正文和宿主发送使用同一快照', async () => {
-    for (const definition of ['enumerable', 'hidden', 'inherited', 'proxy', 'missing-reflect', 'partial-reflect'] as const) {
+    for (const definition of [
+      'enumerable',
+      'hidden',
+      'inherited',
+      'proxy',
+      'missing-reflect',
+      'partial-reflect',
+    ] as const) {
       captured.length = 0;
       getIsolationScope().clearBreadcrumbs();
       const client = init({
@@ -1699,22 +1706,25 @@ describe('NetworkBreadcrumbs（真 @sentry/core 集成）', () => {
     ['https://api.example.com:8443/path?token=secret#fragment', 'https', 8443, '/path'],
     ['http://api.example.com:80/path', 'http', undefined, '/path'],
     ['/relative/path?token=secret', undefined, undefined, '/relative/path'],
-  ])('URL 属性遵守 Sentry conventions 的 scheme 和端口类型：%s', async (url, scheme, port, path) => {
-    init({
-      dsn: 'https://test@example.com/1',
-      tracesSampleRate: 1,
-      defaultIntegrations: [spanStreamingIntegration(), new NetworkBreadcrumbs()],
-      transport: createCapturingTransport(captured),
-    });
-    g.tt.request({ url });
-    await flush(2000);
-    const span = collectSpans(captured)[0]!;
-    expect(spanAttribute(span, 'url.scheme')).toBe(scheme);
-    expect(spanAttribute(span, 'url.port')).toBe(port);
-    expect(spanAttribute(span, 'url.path')).toBe(path);
-    expect(spanAttribute(span, 'server.address')).toBe(
-      url.startsWith('/') ? undefined : 'api.example.com',
-    );
-    expect(JSON.stringify(captured)).not.toContain('secret');
-  });
+  ])(
+    'URL 属性遵守 Sentry conventions 的 scheme 和端口类型：%s',
+    async (url, scheme, port, path) => {
+      init({
+        dsn: 'https://test@example.com/1',
+        tracesSampleRate: 1,
+        defaultIntegrations: [spanStreamingIntegration(), new NetworkBreadcrumbs()],
+        transport: createCapturingTransport(captured),
+      });
+      g.tt.request({ url });
+      await flush(2000);
+      const span = collectSpans(captured)[0]!;
+      expect(spanAttribute(span, 'url.scheme')).toBe(scheme);
+      expect(spanAttribute(span, 'url.port')).toBe(port);
+      expect(spanAttribute(span, 'url.path')).toBe(path);
+      expect(spanAttribute(span, 'server.address')).toBe(
+        url.startsWith('/') ? undefined : 'api.example.com',
+      );
+      expect(JSON.stringify(captured)).not.toContain('secret');
+    },
+  );
 });

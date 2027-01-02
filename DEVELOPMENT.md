@@ -40,6 +40,8 @@ yarn install
 | `yarn test:coverage` | 运行单元测试并检查覆盖率门槛 |
 | `yarn test:shuffle` | 随机化用例顺序，排查测试状态污染与顺序依赖 |
 | `yarn lint` | 运行 ESLint 检查 |
+| `yarn format` | 使用 Prettier 格式化 `src/`、`scripts/` 和 `test/` 代码 |
+| `yarn format:check` | 检查 `src/`、`scripts/` 和 `test/` 代码格式是否符合 Prettier 规范 |
 | `yarn typecheck` | 严格检查源码与测试代码的 TypeScript 类型 |
 | `yarn check:bundle-size` | 检查已构建主 SDK 与回放入口的原始 JS 字节预算，并报告 gzip 大小 |
 | `yarn docs:dev` | 本地查看和编辑用户文档站 |
@@ -127,7 +129,7 @@ sentry-miniapp/
 在提交 Pull Request 前，请务必确保所有测试通过，且没有 Lint 错误：
 
 ```bash
-yarn lint && yarn typecheck && yarn test:coverage
+yarn lint && yarn format:check && yarn typecheck && yarn test:coverage
 ```
 
 ---
@@ -194,7 +196,7 @@ CD 在测试之后立即上传一次诊断，结束时再次保存发布证据�
 
 | 组 | 必需检查 | 缺少合格证据时 |
 | --- | --- | --- |
-| 核心 CI | Node 24 的 lint、源码／测试类型、构建、文档、小程序 bundle、工作区与覆盖率；Node 20／22 的构建和随机顺序单测 | 两个独立 job 补 Node 20／22；发布 job 补 Node 24 的质量检查，无条件发布构建与 tarball 消费验收承担其 build 部分 |
+| 核心 CI | Node 24 的 lint、格式、源码／测试类型、构建、文档、小程序 bundle、工作区与覆盖率；Node 20／22 的构建和随机顺序单测 | 两个独立 job 补 Node 20／22；发布 job 补 Node 24 的质量检查，无条件发布构建与 tarball 消费验收承担其 build 部分 |
 | 框架 | Taro 与 uni-app 的真实监控／local replay 构建、依赖解析核对、自动标记和业务 Source Map 检查 | 调用同一个 Framework Examples 工作流，并固定 checkout 为发布 SHA，构建并安装该提交的 SDK 包 |
 
 `scripts/internal/release-checks.mjs` 是核心 CI 与 fallback 共用的执行配方；`quality-fallback` 仅省去后续必定执行的发布构建。覆盖率单测已承担完整测试，不重复执行同配置普通单测。框架工作流在 master push 上运行完整矩阵；PR 可保留路径过滤，手动／定时运行不作为发布复用证据。

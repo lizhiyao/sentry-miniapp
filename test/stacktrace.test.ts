@@ -102,11 +102,14 @@ describe('miniappStackParser', () => {
       ['    at run (eval.js:8:3)', 'eval.js', 'run', 8, 3],
       // eval 帧缺内层位置时保留外层匿名位置
       ['    at eval (<anonymous>:1:1)', '<anonymous>', 'eval', 1, 1],
-    ])('eval-looking frame without an inner location stays unchanged: %s', (line, filename, fn, lineno, colno) => {
-      expect(miniappStackParser(line, 0)).toEqual([
-        { filename, function: fn, lineno, colno, in_app: true },
-      ]);
-    });
+    ])(
+      'eval-looking frame without an inner location stays unchanged: %s',
+      (line, filename, fn, lineno, colno) => {
+        expect(miniappStackParser(line, 0)).toEqual([
+          { filename, function: fn, lineno, colno, in_app: true },
+        ]);
+      },
+    );
 
     it('should parse anonymous frames wrapped in parentheses', () => {
       const stack = [

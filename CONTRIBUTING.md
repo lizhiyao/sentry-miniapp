@@ -45,6 +45,7 @@ git switch -c feature/my-change origin/master
 
 ```bash
 yarn run lint
+yarn run format:check
 yarn run typecheck
 yarn run test
 # SDK builds or cross-platform behavior: yarn run build
@@ -68,7 +69,7 @@ This is critical: when modifying functionality, **always consider the impact on 
 
 - TypeScript is preferred for all new code.
 - Follow the existing ESLint configuration.
-- lint-staged runs ESLint and Prettier for staged source/scripts, and ESLint for tests. Markdown is not automatically formatted by this hook; check code fences, links and rendered pages when editing documentation.
+- lint-staged runs ESLint and Prettier for staged source, scripts (including `.cjs`), and tests. Markdown is not automatically formatted by this hook; check code fences, links and rendered pages when editing documentation.
 
 ## Testing
 

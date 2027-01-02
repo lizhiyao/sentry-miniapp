@@ -1,12 +1,13 @@
 #!/usr/bin/env node
 
 import assert from 'node:assert/strict';
-import { spawnSync } from 'node:child_process';
+import { execFile } from 'node:child_process';
 import fs from 'node:fs';
 import { createRequire } from 'node:module';
 import path from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import { runInNewContext } from 'node:vm';
+import { mapWithConcurrency, resolveCheckConcurrency } from './concurrency.mjs';
 
 // Only the installed package's declared public CJS/ESM entry is imported.
 // Each scenario runs in a fresh process so Core scope and instrumentation do not leak between cases.
@@ -51,27 +52,44 @@ if (!process.argv[2] || !['cjs', 'esm'].includes(moduleKind)) {
   process.exit(2);
 }
 
-if (!scenario) {
-  const results = scenarios.map((name) => {
-    const child = spawnSync(process.execPath, [scriptPath, packageDir, moduleKind, name], {
-      encoding: 'utf8',
-      timeout: 15000,
-      maxBuffer: 1024 * 1024,
-    });
-    let result;
-    try {
-      result = JSON.parse(child.stdout.trim());
-    } catch {
-      result = {
-        scenario: name,
-        passed: false,
-        error: String(child.error || child.stderr || 'missing JSON result'),
-      };
-    }
-    if (child.error || child.status !== 0) result.passed = false;
-    process.stdout.write(`${JSON.stringify(result)}\n`);
-    return result;
+function runChildScenario(name) {
+  return new Promise((resolveResult) => {
+    execFile(
+      process.execPath,
+      [scriptPath, packageDir, moduleKind, name],
+      {
+        encoding: 'utf8',
+        timeout: 15000,
+        killSignal: 'SIGKILL',
+        maxBuffer: 1024 * 1024,
+      },
+      (error, stdout, stderr) => {
+        let result;
+        try {
+          const parsed = JSON.parse(String(stdout || '').trim());
+          if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) {
+            throw new Error('non-object JSON result');
+          }
+          result = parsed;
+        } catch {
+          result = {
+            scenario: name,
+            passed: false,
+            error: String(error || stderr || 'missing JSON result'),
+          };
+        }
+        if (error) result.passed = false;
+        resolveResult(result);
+      },
+    );
   });
+}
+
+if (!scenario) {
+  const results = await mapWithConcurrency(scenarios, resolveCheckConcurrency(), runChildScenario);
+  for (const result of results) {
+    process.stdout.write(`${JSON.stringify(result)}\n`);
+  }
   const passed = results.every((result) => result.passed);
   process.stdout.write(
     `${JSON.stringify({
