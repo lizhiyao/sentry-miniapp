@@ -85,7 +85,7 @@ Sentry.captureException(new Error('sentry test'));
 
 确认错误上报后，再按项目流量配置 `tracesSampleRate` 开启性能监控，见[性能与链路追踪](https://sentry-miniapp.pages.dev/guide/performance-and-tracing)。最小接入配置不启动性能采样。
 
-没看到事件时，可先运行 `npx --no-install sentry-miniapp-doctor` 检查依赖、入口初始化位置与构建配置，并确认 DSN、合法域名和采样设置；完整排查清单见 [文档站 · 快速接入](https://sentry-miniapp.pages.dev/guide/getting-started) 与 [FAQ](https://sentry-miniapp.pages.dev/guide/faq#no-events)。
+没看到事件时，可先运行 `npx --no-install sentry-miniapp-doctor`（`2.4.0` 及以上提供）检查依赖、入口初始化位置与构建配置，并确认 DSN、合法域名和采样设置；完整排查清单见 [文档站 · 快速接入](https://sentry-miniapp.pages.dev/guide/getting-started) 与 [FAQ](https://sentry-miniapp.pages.dev/guide/faq#no-events)。
 
 ### 🤖 AI Coding Agent 辅助接入
 

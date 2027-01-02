@@ -89,7 +89,7 @@ Then check the Sentry Issues list.
 
 Once error delivery works, choose a `tracesSampleRate` appropriate for your traffic to enable performance monitoring; see [Performance and Tracing](https://sentry-miniapp.pages.dev/guide/performance-and-tracing) (Chinese). The minimal setup above does not enable tracing.
 
-If nothing shows up, run `npx --no-install sentry-miniapp-doctor` and check the DSN, trusted domain, initialization placement, and sampling config. The full checklist lives in [Getting Started](https://sentry-miniapp.pages.dev/guide/getting-started) and the [FAQ](https://sentry-miniapp.pages.dev/guide/faq#no-events).
+If nothing shows up, run `npx --no-install sentry-miniapp-doctor` (`2.4.0+`) and check the DSN, trusted domain, initialization placement, and sampling config. The full checklist lives in [Getting Started](https://sentry-miniapp.pages.dev/guide/getting-started) and the [FAQ](https://sentry-miniapp.pages.dev/guide/faq#no-events).
 
 ### 🤖 AI Coding Agent Setup
 

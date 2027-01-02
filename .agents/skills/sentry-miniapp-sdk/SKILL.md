@@ -110,7 +110,7 @@ Use the [configuration reference](https://sentry-miniapp.pages.dev/guide/configu
 
 ## 4. Verify the result
 
-Run the consumer's relevant checks and build the actual target. Verify progressively:
+Run the consumer's relevant checks and build the actual target. On `sentry-miniapp` `2.4.0+`, you can also run `npx --no-install sentry-miniapp-doctor` (optionally with `--dist <dir> --release <release>`) to check dependencies, entry `init()` placement, deprecated 1.x options, and build/Source Map configuration. Verify progressively:
 
 1. Capture a new known error and record its event ID, release and runtime diagnostics.
 2. Check request errors and HTTP responses, then find the same event in the intended Sentry project/environment.
