@@ -96,7 +96,7 @@ Core 会捕获 transport 工厂抛出的异常。小程序 client 在构造期�
 
 旧 runtime 退休后，新构造失败或构造阶段的 scope 拒绝不会复活旧 runtime。Core 绑定完成后，集成 `setup` 可以启动自身的异步 span；它完成后返回的根仍绑定新 client。根初始化可正常替换 client，但业务入口应尽早、通常在 `App()` 注册前初始化；晚初始化不能补回已发生的宿主注册和启动异常。
 
-平台探测只缓存成功的宿主对象和名称；未命中、全局 getter 暂时不可读、unknown 或降级 SDK 都不固定失败结果。无宿主时 `init()` 返回 undefined，后续显式调用或重新 `init()` 可在宿主就绪后重试，不启动轮询，也不自动创建 runtime。系统信息不缓存降级 SDK 的空对象；无宿主或小游戏入口不可读时返回的非小游戏结果也不缓存，成功判定为普通小程序的 false 仍缓存。成功的宿主与派生结果不因重复 init 或全局对象替换而全量重置，避免改变已有请求、存储与订阅的归属；这不扩展为进程内动态切换宿主。Core 不负责小程序全局对象发现，该行为由 crossPlatform 适配，回归见 [crossPlatform](test/crossPlatform.test.ts)、[platform-contracts](test/platform-contracts.realcore.test.ts)、[minigame-detect](test/minigame-detect.test.ts) 和 [kuaishou-minigame](test/kuaishou-minigame.realcore.test.ts)。
+`sdk()` 与 `appName()` 共享 `resolvePlatform()` 的同一份探测结果，宿主对象和名称一起缓存。未命中、全局 getter 暂时不可读、unknown 或降级 SDK 都不固定失败结果。无宿主时 `init()` 返回 undefined，后续显式调用或重新 `init()` 可在宿主就绪后重试，不启动轮询，也不自动创建 runtime。系统信息不缓存降级 SDK 的空对象；无宿主或小游戏入口不可读时返回的非小游戏结果也不缓存，成功判定为普通小程序的 false 仍缓存。成功的宿主与派生结果不因重复 init 或全局对象替换而全量重置，避免改变已有请求、存储与订阅的归属；这不扩展为进程内动态切换宿主。Core 不负责小程序全局对象发现，该行为由 crossPlatform 适配，回归见 [crossPlatform](test/crossPlatform.test.ts)、[platform-contracts](test/platform-contracts.realcore.test.ts)、[minigame-detect](test/minigame-detect.test.ts) 和 [kuaishou-minigame](test/kuaishou-minigame.realcore.test.ts)。
 
 ### 集成实例与默认组合
 
@@ -179,7 +179,7 @@ Taro 插件通过 Webpack EntryPlugin 注入复用业务项目 Taro runtime 的�
 
 原生 scroll-view 的视口裁剪发生在宿主内部，公开的外层 computedStyle 可能仍为 visible；投影因此按节点类型保留视口边界，并将该边界用于后代可见范围与点击判断。所有带文字的容器按扣除 padding／border 后的内容高度判断单行，避免播放器字体度量差异令 view／button 标签额外换行；多行及显式换行保持原有语义。此处理不加载业务字体，不承诺像素级还原。
 
-投影区分当前盒子不可见与整棵树隐藏：零面积组件宿主允许可见后代，display:none／透明祖先停止投影；显式屏蔽宿主只按后代几何形成有界占位，不读取后代文字。复杂层叠无法证明点击目标时，命中任何屏蔽区域均不记录坐标。
+投影区分当前盒子不可见与整棵树隐藏：零面积组件宿主允许可见后代，display:none／透明祖先停止投影；显式屏蔽宿主只按后代几何形成有界占位，不读取后代文字。点击检测先排除所有命中屏蔽区域的坐标，即使上方还有普通节点覆盖。剩余点击按逆序查找最上层命中节点。
 
 普通节点文字在遮蔽与序列化前截取到 256 个 UTF-16 码元，形成独立于总分段预算的节点边界；提高 maxSegmentBytes 不扩大单节点文字范围。字节预算仍按实际 UTF-8 计算，多节点大帧可能被拒收。原始宿主查询、布局投影与序列化分别有开销，固定文字上限不等于目标设备性能已验收。
 
@@ -250,6 +250,8 @@ Core `addBreadcrumb()` 写入共享 isolation scope，不会自行检查 Miniapp
 ### 原生共享监听与前后台状态
 
 原生错误、网络状态与 show／hide 通过 [nativeEvents](src/nativeEvents.ts) 按真实宿主对象和 on API 名共享监听，每个 client 的处理器、去重窗口、网络状态与 Session 协调器仍独立。退订立即删除处理器并释放 client／scope；最后一个订阅退出才尝试 off。缺少 off 或 off 抛错时保留同一空 dispatcher，下次订阅直接复用，每个事件源／事件在本 SDK 实例内最多保留一份原生监听。空通道不读取事件参数；分发使用活动订阅快照，中途退休或新加入的订阅不接管本次事件。注册前登记 stop，注册中退休则等 on 返回后解除，避免宿主晚保存 callback。
+
+App 原生生命周期通道按 client 存放在 WeakMap 中，发布包依靠各 client 的停止与清理回调退订。只有 Vitest 启用可枚举的通道集合，供测试之间统一清场。
 
 原生事件没有请求 owner／发生代次信息，采用交付时活动 client 的订阅；例如跨 init 才交付的全局错误或 hide 会更新当前 client。该边界不扩展到具体 request、timer、rAF、初始网络查询或离线操作：它们仍绑定原 owner，退休后不转交。常规接入在应用入口初始化一次。
 

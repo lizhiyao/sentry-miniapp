@@ -219,6 +219,29 @@ describe('独立 runtime lifecycle 与真实 core flush', () => {
     expect(() => hideHandler()).not.toThrow();
   });
 
+  it('测试清场解除共享原生监听，遗留回调失效，重复清场与 dispose 不会重复解绑', () => {
+    vi.stubGlobal('getApp', () => ({}));
+    const show = vi.fn();
+    const hide = vi.fn();
+    const offShow = vi.fn();
+    const offHide = vi.fn();
+    vi.stubGlobal('wx', {
+      onAppShow: show,
+      onAppHide: hide,
+      offAppShow: offShow,
+      offAppHide: offHide,
+    });
+    const owner = start();
+    const onHide = hide.mock.calls[0]![0] as () => void;
+    _resetAppLifecycle();
+    onHide();
+    expect(getClientLifetime(owner)?.visibility).toBe('foreground');
+    _resetAppLifecycle();
+    owner.dispose();
+    expect(offShow).toHaveBeenCalledOnce();
+    expect(offHide).toHaveBeenCalledOnce();
+  });
+
   it('没有 native 能力或 listener getter/注册失败时安全降级，不伪造 lifecycle', () => {
     vi.stubGlobal('getApp', () => {
       throw new Error('not registered');

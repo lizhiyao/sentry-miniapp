@@ -182,7 +182,12 @@ interface NativeChannel {
   stop: () => void;
 }
 const nativeChannels = new WeakMap<Client, NativeChannel>();
-const activeNativeChannels = new Set<NativeChannel>();
+// 仅测试清场需要枚举所有通道，发布包由各 client 自己释放订阅。
+declare const __MINIAPP_TEST__: boolean;
+const activeNativeChannels =
+  typeof __MINIAPP_TEST__ !== 'undefined' && __MINIAPP_TEST__
+    ? new Set<NativeChannel>()
+    : undefined;
 
 function channelActive(channel: NativeChannel): boolean {
   const owner = channel.owner;
@@ -313,7 +318,7 @@ export function subscribeMiniappLifecycle(
         created.event = undefined;
         created.subscribers.clear();
         if (owner) nativeChannels.delete(owner);
-        activeNativeChannels.delete(created);
+        activeNativeChannels?.delete(created);
         created.detachStop?.();
         created.detachStop = undefined;
         for (const release of created.releases.splice(0)) release();
@@ -321,7 +326,7 @@ export function subscribeMiniappLifecycle(
     };
     channel = created;
     nativeChannels.set(client, created);
-    activeNativeChannels.add(created);
+    activeNativeChannels?.add(created);
     created.detachStop = lifetime?.registerStop(created.stop);
     client.registerCleanup(created.stop);
     if (created.active) installNativeChannel(created);
@@ -346,7 +351,9 @@ export function subscribeMiniappLifecycle(
 
 /** 仅供测试：重置内部包装状态。 */
 export function _resetAppLifecycle(): void {
-  for (const channel of [...activeNativeChannels]) channel.stop();
+  if (activeNativeChannels) {
+    for (const channel of [...activeNativeChannels]) channel.stop();
+  }
   subscribers.clear();
   if (patch) patch.active = false;
   patch = undefined;
