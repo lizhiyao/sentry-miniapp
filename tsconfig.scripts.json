@@ -1,0 +1,29 @@
+{
+  "compilerOptions": {
+    "target": "ES2024",
+    "lib": ["ES2024", "DOM", "DOM.Iterable"],
+    "module": "NodeNext",
+    "moduleResolution": "NodeNext",
+    "allowJs": true,
+    "checkJs": true,
+    "noEmit": true,
+    "strict": false,
+    "noImplicitAny": false,
+    "skipLibCheck": true,
+    "resolveJsonModule": true,
+    "types": ["node"]
+  },
+  "include": [
+    "scripts/**/*.mjs",
+    "scripts/**/*.js",
+    "scripts/**/*.cjs",
+    "scripts/internal/scripts-env.d.ts"
+  ],
+  "exclude": [
+    "node_modules",
+    "dist",
+    "scripts/internal/package-checks/type-probe.ts",
+    "scripts/replay-instrument.mjs",
+    "scripts/internal/prepare-replay-example.mjs"
+  ]
+}

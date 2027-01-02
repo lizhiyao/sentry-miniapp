@@ -42,7 +42,7 @@ yarn install
 | `yarn lint` | 运行 ESLint 检查 |
 | `yarn format` | 使用 Prettier 格式化 `src/`、`scripts/` 和 `test/` 代码 |
 | `yarn format:check` | 检查 `src/`、`scripts/` 和 `test/` 代码格式是否符合 Prettier 规范 |
-| `yarn typecheck` | 严格检查源码与测试代码的 TypeScript 类型 |
+| `yarn typecheck` | 严格检查源码、测试代码与脚本（`checkJs`）的 TypeScript 类型 |
 | `yarn check:bundle-size` | 检查已构建主 SDK 与回放入口的原始 JS 字节预算，并报告 gzip 大小 |
 | `yarn docs:dev` | 本地查看和编辑用户文档站 |
 | `yarn docs:build` | 构建文档站并检查站内页面链接；标题锚点和仓库文档链接还需核对 |
@@ -114,7 +114,7 @@ sentry-miniapp/
 - **单元测试 (`yarn test`，Vitest)**：覆盖核心类、工具函数与集成插件（跨端兼容性、面包屑、去重、transport 等），用 mock 的平台全局对象跑通 init → 事件构建 → transport → `wx.request` 全链路。
 - **真实 core 集成测试 (`test/*.realcore.test.ts`)**：不 mock `@sentry/core`，验证事件、span/v2、logs、metrics、session 与 client reports 的最终 envelope。自定义 transport 与 envelope 解析统一复用 `test/support/`。
 - **发布包消费测试 (`yarn build`)**：把当前 npm tarball 解包到隔离目录，验证 CJS / ESM / UMD 与类型入口；七个平台还会分别在全局 `URL` 缺失和残缺时安装会复制请求参数的外层 wrapper，断言一次业务请求只能产生一次 Sentry envelope，防止 SDK 自请求递归。CJS／ESM 各在独立进程中运行公开行为场景，覆盖空会话的迟到操作、冻结／只读宿主、持久缓存重放、平台信号与可选能力 getter 降级、页面业务透明性、初始化中的 scope 变化，错误事件的 IP 推断开关、被忽略 HTTP 子 span 的传播，以及 async 栈帧的路径与 Debug ID；普通会话错误统计与 setup 后异步 span 保留有效绑定作为正向对照，避免通过关闭功能掩盖缺陷。场景清单与数量以 `scripts/internal/check-package-behavior.mjs` 为准。
-- **测试类型检查 (`yarn typecheck`)**：源码使用 `tsconfig.json`，测试使用 `tsconfig.test.json`；测试保留严格函数签名检查，仅放宽动态 fixture 的索引访问规则。
+- **类型检查 (`yarn typecheck`)**：源码使用 `tsconfig.json`，测试使用 `tsconfig.test.json`，构建与校验脚本使用 `tsconfig.scripts.json`（`checkJs`）；测试保留严格函数签名检查，仅放宽动态 fixture 的索引访问规则，`src/` 下通过 ESLint 禁止显式 `any`。
 
 测试必须执行 `src/` 或仓库脚本中的生产逻辑；不要只调用测试文件里临时创建的 mock、示例重试函数或常量再断言自身行为。时间相关逻辑优先使用 Vitest fake timers，避免真实等待拖慢 CI。
 

@@ -24,6 +24,7 @@ export async function runSessionAndTelemetryBoundary(ctx) {
   const finishEvent = (message) => ctx.finishEvent(client, message);
   try {
     if (scenario === 'session-start-ownership') {
+      /** @type {any} */
       let app;
       global.App = (options) => (app = options);
       host.onAppShow = host.onShow;
@@ -372,6 +373,7 @@ export async function runSessionAndTelemetryBoundary(ctx) {
             return businessValue;
           },
         };
+        /** @type {any} */
         let parentHeaders;
         const returned = sdk.startSpan({ name: 'business.parent', op: 'ui.action' }, () => {
           parentHeaders = sdk.getTraceData({ propagateTraceparent });
@@ -462,6 +464,7 @@ export async function runSessionAndTelemetryBoundary(ctx) {
         value: { timeOrigin: clock - monotonic, now: () => monotonic },
       });
       let waiting = false;
+      /** @type {any} */
       let completeClose;
       const options = {
         ...common,
@@ -567,7 +570,9 @@ export async function runSessionAndTelemetryBoundary(ctx) {
       }
       assert.equal(payloads('event').length, 2);
       client.dispose();
+      /** @type {any} */
       let rejectionHandler;
+      /** @type {any} */
       let errorHandler;
       host.onError = function (callback) {
         assert.equal(this, host);

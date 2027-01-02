@@ -14,10 +14,12 @@ const started = Date.now();
 const log = (file, data) => appendFileSync(resolve(directory, file), data);
 function snapshot() {
   log('resources.log', `\n${new Date().toISOString()}\n`);
-  for (const [cmd, argv] of [
+  /** @type {Array<[string, string[]]>} */
+  const commands = [
     ['ps', ['-axo', 'pid,ppid,pgid,stat,etime,%cpu,rss,command']],
     ['sh', ['-c', 'cat /proc/meminfo /sys/fs/cgroup/memory.events 2>/dev/null || true']],
-  ]) {
+  ];
+  for (const [cmd, argv] of commands) {
     const result = spawnSync(cmd, argv, {
       encoding: 'utf8',
       timeout: 2000,

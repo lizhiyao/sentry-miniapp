@@ -106,14 +106,14 @@ export function startRequestSpan(
 }
 
 export function injectTraceHeaders(
-  options: any,
+  options: Record<PropertyKey, unknown>,
   requestSpan: RequestSpan | null,
   propagateTraceparent: boolean,
 ): void {
   try {
-    const header = {
-      ...(isRecord(options.headers) ? options.headers : {}),
-      ...(isRecord(options.header) ? options.header : {}),
+    const header: Record<string, unknown> = {
+      ...(isRecord(options['headers']) ? options['headers'] : {}),
+      ...(isRecord(options['header']) ? options['header'] : {}),
     };
     // 调用方已有 trace 标识时整组传播由其管理，不能混入本地 span 的另一条 trace。
     if (hasHeader(header, 'sentry-trace') || hasHeader(header, 'traceparent')) return;
@@ -146,8 +146,8 @@ export function injectTraceHeaders(
     }
 
     // 支持微信用 header、支付宝用 headers
-    options.header = header;
-    options.headers = header;
+    options['header'] = header;
+    options['headers'] = header;
   } catch (_e) {
     // 追踪头注入失败不影响请求
   }
@@ -225,15 +225,16 @@ export function normalizeMethod(method: unknown): string {
   return typeof method === 'string' && method.trim() !== '' ? method.toUpperCase() : 'GET';
 }
 
-export function getResponseStatusCode(response: any, ensureActive: () => void): unknown {
+export function getResponseStatusCode(response: unknown, ensureActive: () => void): unknown {
   if (!response || typeof response !== 'object') {
     return undefined;
   }
 
-  const statusCode = response.statusCode;
+  const record = response as { statusCode?: unknown; status?: unknown };
+  const statusCode = record.statusCode;
   ensureActive();
   if (statusCode !== undefined && statusCode !== null) return statusCode;
-  const status = response.status;
+  const status = record.status;
   ensureActive();
   return status;
 }
@@ -243,15 +244,15 @@ export function isErrorStatusCode(statusCode: unknown): boolean {
   return normalizedStatusCode !== undefined && normalizedStatusCode >= 400;
 }
 
-function isRecord(value: unknown): value is Record<string, any> {
+function isRecord(value: unknown): value is Record<string, unknown> {
   return typeof value === 'object' && value !== null && !Array.isArray(value);
 }
 
-function hasHeader(header: Record<string, any>, name: string): boolean {
+function hasHeader(header: Record<string, unknown>, name: string): boolean {
   return findHeaderKey(header, name) !== undefined;
 }
 
-function findHeaderKey(header: Record<string, any>, name: string): string | undefined {
+function findHeaderKey(header: Record<string, unknown>, name: string): string | undefined {
   const normalizedName = name.toLowerCase();
   return Object.keys(header).find((key) => key.toLowerCase() === normalizedName);
 }

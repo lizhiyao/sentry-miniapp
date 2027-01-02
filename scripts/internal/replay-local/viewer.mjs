@@ -1,4 +1,5 @@
 import { MAX_FILE_BYTES, parseRecording } from './recording.mjs';
+/** @returns {any} */
 const element = (id) => document.getElementById(id);
 let report,
   player,
@@ -50,7 +51,10 @@ function updateTime(time) {
     if (segment.time <= offset && (!selected || segment.time >= selected.time)) selected = segment;
   }
   for (const button of element('segments').children) {
-    button.setAttribute('aria-pressed', String(Number(button.dataset.segment) === selected?.id));
+    button.setAttribute(
+      'aria-pressed',
+      String(Number(/** @type {HTMLElement} */ (button).dataset.segment) === selected?.id),
+    );
   }
 }
 function pauseAt(time) {

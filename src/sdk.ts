@@ -232,7 +232,10 @@ function initialize(options: MiniappOptions): MiniappClient | undefined {
   }
   markRuntimeConstruction(opts);
   try {
-    initAndBind(ScopeBoundClient as any, opts as any);
+    initAndBind(
+      ScopeBoundClient as unknown as Parameters<typeof initAndBind>[0],
+      opts as unknown as Parameters<typeof initAndBind>[1],
+    );
   } catch (error) {
     const failed = bindingScope.getClient();
     try {
@@ -259,8 +262,8 @@ function initialize(options: MiniappOptions): MiniappClient | undefined {
 /**
  * Wrap a function to capture exceptions
  */
-export function wrap<T extends (...args: any[]) => any>(fn: T): T {
-  return function (this: any, ...args: Parameters<T>) {
+export function wrap<T extends (...args: never[]) => unknown>(fn: T): T {
+  return function (this: unknown, ...args: Parameters<T>) {
     const captured = getCurrentScope().clone();
     setOwnedScopeSession(captured, resolveScopeSession(captured), 'capture');
     try {

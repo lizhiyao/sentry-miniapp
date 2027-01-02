@@ -62,11 +62,13 @@ export function normalizeMaxConcurrentRequests(maxConcurrentRequests: number | u
     : DEFAULT_TRANSPORT_MAX_CONCURRENT_REQUESTS;
 }
 
-function networkError(error: any): Error {
+function networkError(error: unknown): Error {
   let message = 'Unknown error';
   try {
+    const err = error as
+      { errMsg?: unknown; errorMessage?: unknown; message?: unknown } | null | undefined;
     const detail =
-      typeof error === 'string' ? error : error?.errMsg || error?.errorMessage || error?.message;
+      typeof error === 'string' ? error : err?.errMsg || err?.errorMessage || err?.message;
     if (typeof detail === 'string' && detail) message = detail;
   } catch (_error) {
     /* 宿主错误对象可能不可读；错误正规化不能再次抛错。 */
@@ -163,17 +165,22 @@ export function createMiniappTransport(
             ...request.headers,
           },
           timeout: requestTimeout,
-          success: (res: any) => {
+          success: (res: {
+            statusCode?: number;
+            status?: number;
+            header?: Record<string, unknown>;
+            headers?: Record<string, unknown>;
+          }) => {
             settle(() => {
               // Alipay uses `status` instead of `statusCode`, and `headers` instead of `header`
               const status = res.statusCode ?? res.status;
-              const resHeaders = {
+              const resHeaders: Record<string, unknown> = {
                 ...(res.headers || {}),
                 ...(res.header || {}),
               };
 
               resolve({
-                statusCode: status,
+                ...(status !== undefined ? { statusCode: status } : {}),
                 headers: {
                   'x-sentry-rate-limits': getHeaderValue(resHeaders, 'x-sentry-rate-limits'),
                   'retry-after': getHeaderValue(resHeaders, 'retry-after'),
@@ -181,7 +188,7 @@ export function createMiniappTransport(
               });
             });
           },
-          fail: (error: any) => {
+          fail: (error: unknown) => {
             settle(() => reject(networkError(error)));
           },
         };

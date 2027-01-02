@@ -355,13 +355,13 @@ let _isMinigame: boolean | null = null;
 export const isMinigame = (): boolean => {
   if (_isMinigame === null) {
     if (!isMiniappEnvironment()) return false;
-    const g = globalThis as any;
+    const g = globalThis as Record<string, unknown>;
     try {
-      const hasGameGlobal = typeof g.GameGlobal !== 'undefined';
+      const hasGameGlobal = typeof g['GameGlobal'] !== 'undefined';
       const lacksMiniprogramHost =
-        typeof g.App !== 'function' &&
-        typeof g.Page !== 'function' &&
-        typeof g.getCurrentPages !== 'function';
+        typeof g['App'] !== 'function' &&
+        typeof g['Page'] !== 'function' &&
+        typeof g['getCurrentPages'] !== 'function';
       _isMinigame = hasGameGlobal || lacksMiniprogramHost;
     } catch (_error) {
       // 不可读入口不是小游戏证据；保守选择小程序能力，交给 producer 特性检测。

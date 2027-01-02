@@ -66,7 +66,7 @@ export interface ResourcePerformanceEntry extends PerformanceEntry {
  */
 export interface UserTimingPerformanceEntry extends PerformanceEntry {
   entryType: 'measure' | 'mark';
-  detail?: any;
+  detail?: unknown;
 }
 
 /**

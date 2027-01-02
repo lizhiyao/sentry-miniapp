@@ -60,16 +60,17 @@ function recordPageLifecycle(
   client: Client,
   subscriber: PageSubscriber,
   method: (typeof PAGE_LIFECYCLE_METHODS)[number],
-  page: any,
-  args: any[],
+  page: unknown,
+  args: unknown[],
 ): void {
   if (!subscriber.options.enableLifecycle) return;
 
-  const route = collectUrlName(page?.route || page?.__route__ || '') || 'unknown';
+  const pageObj = page as { route?: string; __route__?: string } | null | undefined;
+  const route = collectUrlName(pageObj?.route || pageObj?.__route__ || '') || 'unknown';
   if (getActivePageEntry()?.subscriber !== subscriber) return;
   if ((method === 'onLoad' || method === 'onShow') && route !== 'unknown')
     getClientEnvironment(client).route = route;
-  const breadcrumbData: Record<string, any> = { action: method, page: route };
+  const breadcrumbData: Record<string, unknown> = { action: method, page: route };
   if (method === 'onLoad' && args[0] && typeof args[0] === 'object') {
     // 页面入参就是 URL query，按 dataCollection.urlQueryParams 脱敏后再记；false 时整块不采。
     const query = collectKeyValueData(
@@ -99,29 +100,36 @@ function recordUserInteraction(
   client: Client,
   subscriber: PageSubscriber,
   key: string,
-  page: any,
-  event: any,
+  page: unknown,
+  event: unknown,
 ): void {
   if (!subscriber.options.enableUserInteraction) return;
 
-  const route = collectUrlName(page?.route || page?.__route__ || '') || 'unknown';
+  const pageObj = page as { route?: string; __route__?: string } | null | undefined;
+  const route = collectUrlName(pageObj?.route || pageObj?.__route__ || '') || 'unknown';
   const handler = key.slice(0, 128);
-  const breadcrumbData: Record<string, any> = { handler, page: route };
+  const breadcrumbData: Record<string, unknown> = { handler, page: route };
   if (event && typeof event === 'object') {
-    if (event.target) {
-      const id = event.target.id;
+    const evt = event as {
+      target?: { id?: unknown };
+      type?: unknown;
+      detail?: { x?: unknown; y?: unknown };
+      touches?: Array<{ pageX?: unknown; pageY?: unknown }>;
+    };
+    if (evt.target) {
+      const id = evt.target.id;
       if (typeof id === 'string' && id) breadcrumbData['targetId'] = id.slice(0, 128);
     }
-    const type = event.type;
+    const type = evt.type;
     if (typeof type === 'string' && type) breadcrumbData['eventType'] = type.slice(0, 64);
-    if (event.detail) {
-      if (typeof event.detail.x === 'number' && Number.isFinite(event.detail.x))
-        breadcrumbData['x'] = event.detail.x;
-      if (typeof event.detail.y === 'number' && Number.isFinite(event.detail.y))
-        breadcrumbData['y'] = event.detail.y;
+    if (evt.detail) {
+      if (typeof evt.detail.x === 'number' && Number.isFinite(evt.detail.x))
+        breadcrumbData['x'] = evt.detail.x;
+      if (typeof evt.detail.y === 'number' && Number.isFinite(evt.detail.y))
+        breadcrumbData['y'] = evt.detail.y;
     }
-    if (event.touches && event.touches.length > 0) {
-      const touch = event.touches[0];
+    if (evt.touches && evt.touches.length > 0) {
+      const touch = evt.touches[0];
       if (touch) {
         if (typeof touch.pageX === 'number' && Number.isFinite(touch.pageX))
           breadcrumbData['touchX'] = touch.pageX;
@@ -144,16 +152,17 @@ function recordUserInteraction(
 /** Page 定义只注入中立 wrapper，回调执行时再按当前 client 选择配置。 */
 function instrumentPageOptions(pageOptions: unknown): void {
   if (!pageOptions || typeof pageOptions !== 'object') return;
-  const options = pageOptions as Record<string, any>;
+  const options = pageOptions as Record<string, unknown>;
 
   for (const method of PAGE_LIFECYCLE_METHODS) {
-    const original = options[method];
+    const original = options[method] as
+      (Function & { __sentryPageCallbackWrapper?: boolean }) | undefined;
     if (
       (original !== undefined && typeof original !== 'function') ||
       original?.__sentryPageCallbackWrapper
     )
       continue;
-    const wrapped = function (this: any, ...args: any[]): any {
+    const wrapped = function (this: unknown, ...args: unknown[]): unknown {
       const active = getActivePageEntry();
       if (active) {
         try {
@@ -166,13 +175,15 @@ function instrumentPageOptions(pageOptions: unknown): void {
       }
       if (typeof original === 'function')
         return Function.prototype.apply.call(original, this, args);
+      return undefined;
     };
     Object.defineProperty(wrapped, '__sentryPageCallbackWrapper', { value: true });
     options[method] = wrapped;
   }
 
   for (const key of Object.keys(options)) {
-    const original = options[key];
+    const original = options[key] as
+      (Function & { __sentryPageCallbackWrapper?: boolean }) | undefined;
     if (
       typeof original !== 'function' ||
       original.__sentryPageCallbackWrapper ||
@@ -180,7 +191,7 @@ function instrumentPageOptions(pageOptions: unknown): void {
     ) {
       continue;
     }
-    const wrapped = function (this: any, ...args: any[]): any {
+    const wrapped = function (this: unknown, ...args: unknown[]): unknown {
       const active = getActivePageEntry();
       if (active) {
         try {

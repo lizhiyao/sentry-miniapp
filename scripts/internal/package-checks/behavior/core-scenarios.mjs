@@ -12,6 +12,7 @@ export async function runCoreScenario({ pkg, packageDir, moduleKind, scenario })
   const receiver = { callbackReceiver: true };
   const argument = { callbackArgument: true };
   const originalError = new Error(`public package probe ${scenario}`);
+  /** @type {any} */
   let requestOptions;
   let sdk;
   let client;
@@ -56,6 +57,7 @@ export async function runCoreScenario({ pkg, packageDir, moduleKind, scenario })
       return { success: true };
     },
   };
+  /** @type {any} */
   const host = scenario.startsWith('empty-session')
     ? {
         request(options) {
@@ -113,8 +115,10 @@ export async function runCoreScenario({ pkg, packageDir, moduleKind, scenario })
     });
   }
   global[scenario.startsWith('my-') ? 'my' : scenario.startsWith('dd-') ? 'dd' : 'wx'] = host;
+  /** @type {any} */
+  const g = global;
   if (scenario === 'empty-session-timer') {
-    global.setTimeout = function (callback, delay, ...args) {
+    g.setTimeout = function (callback, delay, ...args) {
       if (delay === 77) {
         tasks.push(() => callback.call(receiver, ...args));
         return task;
@@ -123,11 +127,11 @@ export async function runCoreScenario({ pkg, packageDir, moduleKind, scenario })
     };
   }
   if (scenario === 'empty-session-raf') {
-    global.requestAnimationFrame = function (callback) {
+    g.requestAnimationFrame = function (callback) {
       tasks.push(() => callback.call(receiver, argument));
       return task;
     };
-    global.cancelAnimationFrame = function () {};
+    g.cancelAnimationFrame = function () {};
   }
 
   const declaredEntry = pkg.exports['.'][moduleKind === 'esm' ? 'import' : 'require'].default;
@@ -415,6 +419,7 @@ export async function runCoreScenario({ pkg, packageDir, moduleKind, scenario })
           const start = transmitted.length;
           let first = true;
           let abortCalls = 0;
+          /** @type {any} */
           let firstOptions;
           let replayDeadline;
           const replayed = new Promise((resolve) => {

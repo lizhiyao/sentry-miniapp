@@ -64,6 +64,7 @@ export async function runHostAndInitBoundary(ctx) {
       };
       evidence.hostCalls = transmitted.length;
     } else if (scenario === 'network-off-getter') {
+      /** @type {any} */
       let handler;
       let registrations = 0;
       host.onNetworkStatusChange = function (callback) {
@@ -319,6 +320,7 @@ export async function runHostAndInitBoundary(ctx) {
           const originalDispose = prototype.dispose;
           const disposed = [];
           let constructed = 0;
+          /** @type {any} */
           let completeFirst;
           let pendingFirst;
           const firstCompletion = new Promise((resolve) => {
@@ -419,6 +421,7 @@ export async function runHostAndInitBoundary(ctx) {
       const priorEvents = payloads('event').length;
       client = sdk.init({ ...common, defaultIntegrations: false, tracesSampleRate: 1, transport });
       const originalClient = client;
+      /** @type {any} */
       let complete;
       const completion = new Promise((resolve) => {
         complete = resolve;
@@ -478,6 +481,7 @@ export async function runHostAndInitBoundary(ctx) {
         );
       }
       // Positive control: setup starts its scope after root binding, so it remains supported.
+      /** @type {any} */
       let finishSetup;
       const setupCompletion = new Promise((resolve) => {
         finishSetup = resolve;
@@ -548,7 +552,9 @@ export async function runHostAndInitBoundary(ctx) {
         assert.equal(payloads('log').length - logs, 1);
         assert.equal(payloads('trace_metric').length - metrics, 1);
         client.dispose();
+        /** @type {any} */
         let settleSend;
+        /** @type {any} */
         let settleFlush;
         let flushCalls = 0;
         const pendingSend = new Promise((resolve) => {

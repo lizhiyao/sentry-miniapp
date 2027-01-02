@@ -30,7 +30,13 @@ async function transform(files, options) {
     });
     return new Map(
       await Promise.all(
-        result.files.map(async (name) => [name, await readFile(join(result.output, name), 'utf8')]),
+        result.files.map(
+          async (name) =>
+            /** @type {[string, string]} */ ([
+              name,
+              await readFile(join(result.output, name), 'utf8'),
+            ]),
+        ),
       ),
     );
   } finally {
